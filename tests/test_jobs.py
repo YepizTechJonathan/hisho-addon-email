@@ -303,3 +303,43 @@ def test_unchecked_jobs_wait_and_only_a_few_go_on_today_a_day(mod, monkeypatch):
     assert len(hisho.today.tasks(_tasks_note(vault).read_text())) == mod.JOB_TASKS_PER_DAY   # the day's share is used
     mod.jobs_to_today({"home": {**GMAIL}}, NOW + dt.timedelta(days=1), tz)
     assert len(hisho.today.tasks(_tasks_note(vault).read_text())) == 7              # the rest the next day
+
+
+def test_the_employers_application_email_ticks_the_apply_task(mod):
+    """The owner (2026-12-01): he applies on the employer's site, so Hisho never knew, though their "we got your
+    application" email came in. That email now counts as Applied: his Job search note gets the line, the task is ticked."""
+    board_state(mod)
+    import hisho.today
+    vault = Path(os.environ["HISHO_ROOT"])
+    (vault / "Today.md").write_text(hisho.today.skeleton([]))
+    good = key("Junior Software Developer", "New York Jets")
+    mod._state_file("job-prep").parent.mkdir(parents=True, exist_ok=True)
+    mod._state_file("job-prep").write_text(json.dumps({good: {"web": "likely real", "note": "Companies/Personal/x"}}))
+    entries, tz = {"home": {**GMAIL}}, ZoneInfo("America/Los_Angeles")
+    mod.jobs_to_today(entries, NOW, tz)
+    assert mod.applied_from_mail(entries, NOW) == []                   # no application email yet
+    st = mod.load_state("home")
+    st["messages"] += [
+        {"uid": 20, "from_name": "LinkedIn Job Alerts", "from_addr": "jobalerts-noreply@linkedin.com", "label": "Job search",
+         "subject": "Jets Submitting for a General Internship Application and 1 other job", "summary": "alert",
+         "pressing": "", "received": NOW.isoformat()},                  # an alert, not his application
+        {"uid": 21, "from_name": "Deena B", "from_addr": "deena@nyjets.com", "label": "Job search",
+         "subject": "Your application - Junior Software Developer", "summary": "New York Jets received your application",
+         "pressing": "job reply", "received": NOW.isoformat()}]
+    mod.save_state("home", st)
+    assert mod.applied_from_mail(entries, NOW) == [good]
+    assert mod.applied_from_mail(entries, NOW) == []                   # once
+    done = {t["text"]: t["done"] for t in hisho.today.tasks(_tasks_note(vault).read_text())}
+    assert [d for t, d in done.items() if "apply to" in t] == [True]
+    assert "Applied: Junior Software Developer at New York Jets — their email: Your application" in (
+        vault / "Companies/Personal/Job search.md").read_text()
+
+
+def test_an_application_email_matches_its_company_by_name_or_address(mod):
+    m = {"from_name": "Deena Billingsley", "from_addr": "DeenaB@GoCourser.com", "subject": "Your application - IT Support",
+         "summary": ""}
+    assert mod._applied_to(m, {"title": "IT Support Services I - Help Desk", "company": "Courser"})
+    assert not mod._applied_to(m, {"title": "Software Engineer Intern", "company": "Haystack"})
+    assert mod._applied_to({"from_name": "Workday", "from_addr": "x@myworkday.com", "subject": "Thanks for applying",
+                            "summary": "Honeywell Aerospace received your application"},
+                           {"title": "Software AI Intern", "company": "Honeywell Aerospace"})

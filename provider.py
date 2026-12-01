@@ -3640,6 +3640,7 @@ def proposals(entries: dict[str, dict[str, Any]], ctx: Any) -> list[dict[str, An
             out += _stream_cards(name, entry, company, sname, folder, load_state(sname), recent, tz, live)
         for c in load_state(name).get("compose") or []:
             out.append(_compose_card(name, entry, c))
+    applied_from_mail(entries, now)
     jobs_to_today(entries, now, tz)
     return out
 
@@ -3788,6 +3789,57 @@ def jobs_to_today(entries: dict[str, dict[str, Any]], now: dt.datetime, tz: Any)
                      "day": now.astimezone(tz).date().isoformat(), "job": not key.startswith("person:")}
     _job_tasks_path().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     _job_tasks_path().write_text(json.dumps(done, indent=1))
+
+
+#: an employer's "we got your application" email (the owner, 2026-12-01: he applies on their site, so Hisho never knew)
+_APPLIED_MAIL = re.compile(r"\b(your application|application (was |has been )?(received|submitted)|"
+                           r"thanks? (you )?for (applying|your (application|interest))|received your (application|resume)|"
+                           r"you applied|applied (for|to))\b", re.I)
+
+
+def _plain(text: Any) -> str:
+    return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).split()) + " "
+
+
+def _applied_to(m: dict[str, Any], j: dict[str, Any]) -> bool:
+    """Whether an application email is about this job: the company's name in the sender, its address or the subject,
+    or the job's whole title in the subject."""
+    company = _plain(re.sub(r"\b(inc|llc|ltd|corp|co|company|the)\b\.?", " ", str(j.get("company") or ""), flags=re.I))
+    said = _plain(f"{m.get('from_name')} {m.get('subject')} {m.get('summary')}")
+    domain = re.sub(r"[^a-z0-9]", "", str(m.get("from_addr") or "").partition("@")[2].rsplit(".", 1)[0].lower())
+    if company.strip() and (company in said or company.replace(" ", "") in domain):
+        return True
+    title = _plain(j.get("title"))
+    return len(title.split()) >= 2 and title in _plain(m.get("subject"))
+
+
+def applied_from_mail(entries: dict[str, dict[str, Any]], now: dt.datetime) -> list[str]:
+    """Tick a job's "apply to" task when the employer's application email comes in (as if he pressed Applied: a line in
+    his Job search note, the task ticked). Only jobs Hisho put on his list; each once. The job keys it ticked."""
+    tasks = _job_tasks()
+    open_jobs = {k: v for k, v in tasks.items() if v.get("job") and not v.get("applied")}
+    personal = next((e for e in entries.values() if is_personal(e)), None)
+    if not open_jobs or personal is None:
+        return []
+    _people, b, _note = job_board(entries, now)
+    rows = {j["key"]: j for fit in ("good", "maybe", "no") for j in b.get(fit) or [] if isinstance(j, dict)}
+    recent = (now - dt.timedelta(days=JOB_DAYS)).isoformat()
+    mail = [m for name, entry in entries.items() if is_personal(entry) for m in reported(name, entry)[0]
+            if m.get("label") == JOB and m.get("received", "") >= recent and not m.get("scam")
+            and _APPLIED_MAIL.search(f"{m.get('subject')} {m.get('summary')}")]
+    ticked = []
+    for key, task in open_jobs.items():
+        j = rows.get(key)
+        m = next((m for m in mail if j and _applied_to(m, j)), None)
+        if m is None:
+            continue
+        jobs.log_press(personal, "Applied", j, now, why=f"their email: {_clean(m.get('subject'), 80)}")
+        _tick_job_task(key)
+        task["applied"] = m.get("message_id") or str(m.get("uid"))
+        ticked.append(key)
+    if ticked:
+        _job_tasks_path().write_text(json.dumps(tasks, indent=1))
+    return ticked
 
 
 def _tick_job_task(key: str) -> None:

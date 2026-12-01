@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0
+
+- The employer's "we got your application" email ticks the job's "apply to" task (the owner, 12-01: he applies on
+  their site, so Hisho never knew, though their email came in). `applied_from_mail` matches an application email
+  ("your application", "thank you for applying", ...) to an open job task by the company's name in the sender, its
+  address or the subject (or the job's title in the subject), then does what Applied does: a line in his Job search
+  note and the task ticked. Each job once; alerts and scams never count.
+
 ## 0.35.0
 
 - Settlement and claim emails are checked: real or a copy? (the owner, 11-25, about a "Cellular Data Class Action
