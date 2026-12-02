@@ -2311,6 +2311,16 @@ def save_state(name: str, state: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def _carry_asked(name: str, state: dict[str, Any]) -> None:
+    """A poll read the state minutes ago; a reply the owner asked for meanwhile (``reply_for_me``) was saved since.
+    Keep it, so the poll's save doesn't drop it."""
+    mine = {m["uid"]: m["draft"] for m in load_state(name).get("messages") or []
+            if (m.get("draft") or {}).get("asked")}
+    for m in state.get("messages") or []:
+        if m.get("uid") in mine and not m.get("draft"):
+            m["draft"] = mine[m["uid"]]
+
+
 def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
@@ -2512,6 +2522,7 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
             clean["error"] = str(exc)[:200]
     state["cleanup"] = clean
     state.update(messages=kept, status="ok", error="", checked=now.isoformat(timespec="seconds"))
+    _carry_asked(name, state)
     save_state(name, state)
     return state
 
@@ -2675,6 +2686,7 @@ def poll_view(sname: str, entry: dict[str, Any], conn: Any, now: dt.datetime, in
                                   waiting=waiting_cards(), skip_ids=in_inbox)
     st.update(cleanup=clean, uidvalidity=clean.get("validity"), status="ok", error="",
               checked=now.isoformat(timespec="seconds"))
+    _carry_asked(sname, st)
     save_state(sname, st)
     return st
 
@@ -3114,14 +3126,14 @@ def summary(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
         need = [m for m in every if kind(m) in ACT_VERBS and m["received"] >= day]
         heads.append(f"{company}: {len(need)} need you (24 h)")
         alike: set[tuple[str, str]] = set()   # one push for a run of the same notice (a renewal sent three times)
-        found = [(sname, sst, m) for sname, _folder in streams(name, entry)
+        found = [(sname, folder, sst, m) for sname, folder in streams(name, entry)
                  for sst in [st if sname == name else load_state(sname)] for m in _pressing(entry, sst, now)]
-        for sname, sst, m in sorted(found, key=lambda x: x[2]["received"], reverse=True):
+        for sname, folder, sst, m in sorted(found, key=lambda x: x[3]["received"], reverse=True):
             same = (str(m.get("from_addr") or "").lower(), norm_subject(m.get("subject")))
             if same in alike:
                 continue
             alike.add(same)
-            problems.append(_pressing_problem(name, sname, sst, entry, company, m))
+            problems.append(_pressing_problem(name, sname, sst, entry, company, m, folder))
         # What still waits on the owner is noted and reminded (Today.md's Email section, Add-ons > Email), never a
         # Needs you item of its own (the owner, 2026-11-23)
     state = "warn" if "error" in states else "unknown" if all(s in ("waiting", "starting") for s in states) else "ok"
@@ -3170,11 +3182,21 @@ def job_card(entries: dict[str, dict[str, Any]], now: dt.datetime) -> dict[str, 
 
 
 def _pressing_problem(name: str, sname: str, st: dict[str, Any], entry: dict[str, Any], company: str,
-                      m: dict[str, Any]) -> dict[str, Any]:
+                      m: dict[str, Any], folder: str = "INBOX") -> dict[str, Any]:
+    """A pressing email as a Needs you item, with the button that has Hisho do it (the owner, 12-01: "I want hisho to
+    be able to continue or reply on them"): ``handle`` asks Core to press ``reply-<item>`` here, which drafts the reply
+    onto the Approvals list; once drafted, ``handled`` says where it waits. Nothing is ever sent from here."""
     key = f"msg-{st.get('uidvalidity')}-{m['uid']}" if sname == name else f"msg-{sname}-{st.get('uidvalidity')}-{m['uid']}"
-    return {"entry": name, "severity": "warn", "key": key, "quiet": entry.get("alerts") is False,
-            "title": f"{company}: {m['pressing']} from {_sender(m)}",
-            "detail": f"{_summary(m, entry)} (received {when(m['received'])}). Read it in your mailbox; Hisho only reads."}
+    out = {"entry": name, "severity": "warn", "key": key, "quiet": entry.get("alerts") is False,
+           "title": f"{company}: {m['pressing']} from {_sender(m)}",
+           "detail": f"{_summary(m, entry)} (received {when(m['received'])})."}
+    if m.get("draft"):
+        out["handled"] = {"text": "Reply written: waiting in Approvals", "href": "#/approvals",
+                          "label": "Open in Approvals"}
+    elif m.get("from_addr") and not automated(m["from_addr"]):
+        out["handle"] = {"item": f"reply-{_item_id({**m, 'folder': folder})}", "action": "reply",
+                         "label": "Hisho, reply for me", "busy": "Writing the reply…"}
+    return out
 
 
 _CODE = re.compile(r"verification code|security code|sign-?in code|log-?in code|one-time (pass)?code|\bOTP\b|"
@@ -3656,11 +3678,12 @@ def _stream_cards(name: str, entry: dict[str, Any], company: str, sname: str, fo
     events = {} if assistant_on(entry) else {m["uid"]: card for m in msgs   # the assistant adds them itself
               if (card := _event_card(name, entry, company, sname, folder, st, m, recent, tz))}
     for m in msgs:
-        if m.get("answered") or m["received"] < recent or m.get("junk") or m.get("moved_from"):
+        asked = bool((m.get("draft") or {}).get("asked"))   # the owner pressed "Hisho, reply for me"
+        if m.get("answered") or (m["received"] < recent and not asked) or m.get("junk") or m.get("moved_from"):
             continue   # Spam: shown, never carded; a moved copy: its card (if any) comes from where it was first read
         link = {"addon": "email", "entry": name, "item": _item_id({**m, "folder": folder})}
-        if (m.get("draft") and m.get("from_addr") and m.get("label") in REPLY_LABELS and not automated(m["from_addr"])
-                and m["from_addr"].lower() not in own_addresses(entry)):
+        if (m.get("draft") and m.get("from_addr") and (m.get("label") in REPLY_LABELS or asked)
+                and not automated(m["from_addr"]) and m["from_addr"].lower() not in own_addresses(entry)):
             out.append({"key": f"reply:{sname}:{st.get('uidvalidity')}:{m['uid']}", "company": company, "link": link,
                         "title": f"Send reply to {_sender(m)}: {m.get('subject')}"[:200],
                         "why": (f"{m['label']} from {_sender(m)} <{m['from_addr']}>, received {when(m['received'], tz)}: "
@@ -3949,12 +3972,59 @@ def act(entries: dict[str, dict[str, Any]], ctx: Any, entry: str, item: str, act
         return {"ok": True, "message": "Done: off the list." if action == "done" else "Off the list: Hisho won't mention it again."}
     if item.startswith("job-") and action in ("applied", "hide"):
         return job_press(entries, ctx, item.removeprefix("job-"), action)
+    if item.startswith("reply-") and action == "reply" and entry in entries:
+        return reply_for_me(entry, entries[entry], ctx, item.removeprefix("reply-"))
     if item != "new" or action != "compose" or entry not in entries:
         return {"ok": False, "error": "Email's only button is New email; everything else waits on the Approvals page"}
     res = new_email(entry, entries[entry], " ".join(str(ctx.input or "").split()), via="page")
     if res.get("ok"):
         res["message"] = "Drafted. It's on the Approvals page: look it over, Edit if needed, then Send."
     return res
+
+
+PERSONAL_REPLY = ("This is the owner's personal mailbox. If the email is about a job (a recruiter, an employer, an "
+                  "interview), the owner is the candidate answering it: interested and polite, never committing to a "
+                  "date, time, rate or document that isn't in the email; write [FILL IN: what] for those.")
+
+
+def reply_for_me(name: str, entry: dict[str, Any], ctx: Any, iid: str, *, ask: Callable[[str], str] | None = None,
+                 connect_fn: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """The Needs you button "Hisho, reply for me": draft a reply to one email and keep it on the message, so it shows
+    on the Approvals list as a Send card (a personal mailbox too, whose replies aren't drafted by themselves). Nothing
+    is sent: Send on that card does it, as shown."""
+    for sname, folder in streams(name, entry):
+        st = load_state(sname)
+        m = next((x for x in st.get("messages") or [] if _item_id({**x, "folder": folder}) == iid), None)
+        if m is None:
+            continue
+        if m.get("answered"):
+            return {"ok": False, "error": "You already answered that email."}
+        if m.get("draft"):
+            return {"ok": True, "message": "Its reply is already written: it waits on the Approvals page."}
+        if not m.get("from_addr") or automated(m["from_addr"]):
+            return {"ok": False, "error": "That email came from an automated address: there's no one to reply to."}
+        body = m.get("body") or ""
+        if not body:
+            try:
+                body = fetch_body(entry, ctx, {**m, "folder": folder}, connect_fn)
+            except Exception as exc:  # noqa: BLE001 -- said plainly; nothing drafted
+                return {"ok": False, "error": f"Hisho couldn't read that email again: {str(exc)[:200]}"}
+        try:
+            drafted = draft_reply(entry, {**m, "body": body}, _now(), ask,
+                                  instruction=PERSONAL_REPLY if is_personal(entry) else "")
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"Claude couldn't draft it: {str(exc)[:200]}"}
+        st = load_state(sname)   # drafting took a while: write onto the newest state
+        m = next((x for x in st.get("messages") or [] if _item_id({**x, "folder": folder}) == iid), None)
+        if m is None:
+            return {"ok": False, "error": "That email left the mailbox while Hisho was writing the reply."}
+        m["draft"] = {**drafted, "asked": True}
+        if body and not m.get("excerpt"):
+            m["excerpt"] = body[:1500]
+        save_state(sname, st)
+        return {"ok": True, "message": f"Reply to {_sender(m)} written. It waits on the Approvals page: read it, "
+                                       "tell Hisho what to change or fill in, then press Send. Nothing was sent."}
+    return {"ok": False, "error": "Hisho doesn't have that email any more (archived or deleted?)."}
 
 
 def job_press(entries: dict[str, dict[str, Any]], ctx: Any, key: str, action: str) -> dict[str, Any]:

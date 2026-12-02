@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.0
+
+- "Hisho, reply for me" on Needs you (the owner, 12-01: "I want hisho to be able to continue or reply on them", about
+  his personal job replies). Each pressing email's Needs you item carries a `handle` button: Core presses
+  `reply-<item>` here (`reply_for_me`), Claude drafts the reply (a personal mailbox too, whose replies aren't drafted
+  by themselves; job mail is answered as the candidate, with [FILL IN: what] for times, rates or documents), and it
+  lands on the Approvals list as a Send card. The item then says "Reply written: waiting in Approvals" (`handled`).
+  A poll that read the state before the press keeps the draft (`_carry_asked`). Nothing is sent: Send on the card does.
+- The pressing item's detail drops "Read it in your mailbox; Hisho only reads."
+
 ## 0.36.0
 
 - The employer's "we got your application" email ticks the job's "apply to" task (the owner, 12-01: he applies on
