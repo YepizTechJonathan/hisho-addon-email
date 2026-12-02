@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.1
+
+- "Hisho, reply for me" only where someone waits on a reply (`answerable`): a person's reply-kind email, a job reply
+  or a client problem; never a Google Calendar reminder or a notifications / alerts address.
+
 ## 0.37.0
 
 - "Hisho, reply for me" on Needs you (the owner, 12-01: "I want hisho to be able to continue or reply on them", about

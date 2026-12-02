@@ -349,3 +349,8 @@ def test_reply_for_me_drafts_a_personal_job_reply_onto_approvals(mod, monkeypatc
     mod._carry_asked("me", stale)
     assert stale["messages"][0]["draft"]["asked"]
     assert not mod.reply_for_me("me", GMAIL, None, "m99", ask=ask)["ok"]
+    # a calendar reminder or a no-reply notice has no one to answer: no button
+    for addr, label, kind in (("calendar-notification@google.com", "Deadline", "deadline 48h"),
+                              ("ann@shop.com", "Bill or invoice", "payment notice")):
+        assert not mod.answerable({"from_addr": addr, "label": label, "pressing": kind})
+    assert mod.answerable({"from_addr": "ann@shop.com", "label": "Needs reply", "pressing": "deadline 48h"})

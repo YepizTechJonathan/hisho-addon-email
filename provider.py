@@ -3193,7 +3193,7 @@ def _pressing_problem(name: str, sname: str, st: dict[str, Any], entry: dict[str
     if m.get("draft"):
         out["handled"] = {"text": "Reply written: waiting in Approvals", "href": "#/approvals",
                           "label": "Open in Approvals"}
-    elif m.get("from_addr") and not automated(m["from_addr"]):
+    elif answerable(m):
         out["handle"] = {"item": f"reply-{_item_id({**m, 'folder': folder})}", "action": "reply",
                          "label": "Hisho, reply for me", "busy": "Writing the reply…"}
     return out
@@ -3982,6 +3982,15 @@ def act(entries: dict[str, dict[str, Any]], ctx: Any, entry: str, item: str, act
     return res
 
 
+def answerable(m: dict[str, Any]) -> bool:
+    """Someone waits on a reply: a person (not a no-reply, notifications or alerts address, e.g. Google Calendar's
+    reminder) writing a reply-kind email or a job reply / client problem."""
+    addr = str(m.get("from_addr") or "")
+    if not addr or automated(addr) or _BOT_WORDS.search(addr.split("@")[0]):
+        return False
+    return m.get("label") in (*REPLY_LABELS, JOB) or m.get("pressing") in ("job reply", "client problem")
+
+
 PERSONAL_REPLY = ("This is the owner's personal mailbox. If the email is about a job (a recruiter, an employer, an "
                   "interview), the owner is the candidate answering it: interested and polite, never committing to a "
                   "date, time, rate or document that isn't in the email; write [FILL IN: what] for those.")
@@ -4001,7 +4010,7 @@ def reply_for_me(name: str, entry: dict[str, Any], ctx: Any, iid: str, *, ask: C
             return {"ok": False, "error": "You already answered that email."}
         if m.get("draft"):
             return {"ok": True, "message": "Its reply is already written: it waits on the Approvals page."}
-        if not m.get("from_addr") or automated(m["from_addr"]):
+        if not answerable(m):
             return {"ok": False, "error": "That email came from an automated address: there's no one to reply to."}
         body = m.get("body") or ""
         if not body:
