@@ -354,3 +354,4 @@ def test_reply_for_me_drafts_a_personal_job_reply_onto_approvals(mod, monkeypatc
                               ("ann@shop.com", "Bill or invoice", "payment notice")):
         assert not mod.answerable({"from_addr": addr, "label": label, "pressing": kind})
     assert mod.answerable({"from_addr": "ann@shop.com", "label": "Needs reply", "pressing": "deadline 48h"})
+    assert mod.signature(GMAIL) == "" and mod.signature({**GMAIL, "from_name": "Alex Rivera"}) == "Alex Rivera"

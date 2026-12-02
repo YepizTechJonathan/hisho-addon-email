@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.2
+
+- A personal mailbox's sign-off is never the word "Personal" (its company): the first real "reply for me" draft
+  ended with it. Set `from_name` on a personal mailbox for the name.
+
 ## 0.37.1
 
 - "Hisho, reply for me" only where someone waits on a reply (`answerable`): a person's reply-kind email, a job reply

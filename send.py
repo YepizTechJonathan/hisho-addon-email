@@ -143,7 +143,8 @@ def smtp_server(entry: dict[str, Any]) -> tuple[str, int]:
 
 def plain_signature(entry: dict[str, Any]) -> str:
     """The sign-off drafts end with (``signature``), with a Phone line added once ``phone`` is set."""
-    sig = str(entry.get("signature") or f"{entry.get('from_name') or ''}\n{entry.get('company') or ''}").strip()
+    company = "" if str(entry.get("company") or "").strip().lower() == "personal" else entry.get("company") or ""
+    sig = str(entry.get("signature") or f"{entry.get('from_name') or ''}\n{company}").strip()   # never "Personal"
     phone = str(entry.get("phone") or "").strip()
     if phone:
         lines = sig.split("\n")
