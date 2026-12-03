@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.38.0
+
+- One list of jobs: Job hunt.md (the owner, 12-03: after Job hunt was cleaned, the Email page still showed postings
+  long closed: "why is it that i have to fix things on different places"). The page's Job search section, the
+  overview card (also Home Assistant's add-on card) and the Emails note's Job search block now show Job hunt.md's
+  jobs to apply to, not this add-on's own board of every listing in two weeks of job mail. Applied ticks the job in
+  Job hunt.md; Not for me moves it to its "Closed or not for me" (Core `today.drop_job`); both still write the line in
+  the Job search note when the job came from job mail. Job mail is still read and rated the same way, and a checked
+  job still goes onto Job hunt.md by itself; only the second list is gone. Needs Core with `today.drop_job`.
+- This add-on runs the whole job list: the morning "is it still open?" check of every job on Job hunt.md
+  (`recheck_jobs`, once a day from 5:30 AM, Core's `apply.recheck` in the background) moved here from Core's
+  `hisho-apply-recheck` timer; closed postings go to "Closed or not for me".
+
 ## 0.37.2
 
 - A personal mailbox's sign-off is never the word "Personal" (its company): the first real "reply for me" draft

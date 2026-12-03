@@ -132,17 +132,35 @@ def board_state(mod):
     mod.save_state("home", {"status": "ok", "uidvalidity": "1", "messages": msgs})
 
 
-def test_today_shows_good_matches_with_links_and_counts_the_rest(mod):
+def hunt_state(mod):
+    """board_state plus Job hunt.md with two jobs: one the add-on put there (its job key known), one he added."""
+    import hisho.today
     board_state(mod)
+    vault = Path(os.environ["HISHO_ROOT"])
+    apps = vault / "Companies/Personal/Job applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    (apps / "New York Jets - Junior Software Developer.md").write_text(
+        "# Junior Software Developer at New York Jets\n\n**Apply here:** https://jobs.example/1\n\n"
+        "## Checked on the web (Nov 20): Confirmed\n- The opening: https://nyjets.example/careers/42\n")
+    jets = ("Personal: apply to Junior Software Developer, New York Jets (Remote, $85k); confirmed on their site, notes "
+            "and cover letter ready: [[Companies/Personal/Job applications/New York Jets - Junior Software Developer|ready to apply]]")
+    hisho.today.add_job(vault, jets)
+    hisho.today.add_job(vault, "Help Desk, Acme (Riverton)")
+    mod._job_tasks_path().parent.mkdir(parents=True, exist_ok=True)
+    mod._job_tasks_path().write_text(json.dumps({key("Junior Software Developer", "New York Jets"):
+                                                 {"text": jets, "job": True, "day": "2026-11-20"}}))
+    return vault
+
+
+def test_the_email_brief_points_at_job_hunt_and_lists_no_jobs_of_its_own(mod):
+    """Jonathan 2026-12-03: the Email add-on kept its own list of job matches (every listing of two weeks of job mail),
+    so jobs long closed still showed after Job hunt.md was cleaned. Job hunt.md is now the one list."""
+    hunt_state(mod)
     lines = mod.job_lines({"home": {**GMAIL}}, NOW, ZoneInfo("America/Los_Angeles"))
     assert lines[0] == "- **Job search** ([[Companies/Personal/Job search|what you want]])"
     assert lines[1].startswith("    - **waiting on your reply**: Pat Recruiter")
-    assert lines[2] == "    - ⭐ **1 good match**"
-    assert lines[3] == ("        - [Junior Software Developer, New York Jets](https://jobs.example/1): Remote, $85k. "
-                        "why Junior Software Developer (Indeed, today, in 2 alerts)")
-    assert lines[4] == "    - Maybe (1): IT Support Specialist, US Navy"
-    assert lines[5] == "    - Left out: 1 not a fit, 1 look fake (still in your mailbox; all listed on Add-ons > Email)"
-    assert not any("Help Desk" in l or "Gone Dev" in l for l in lines)
+    assert lines[2:] == ["    - 💼 2 jobs to apply to: [[Job hunt]]"]
+    assert not any(w in l for l in lines for w in ("Junior Software", "US Navy", "Help Desk Tech", "Maybe", "Left out"))
 
 
 def test_without_his_note_today_says_where_to_write_it(mod):
@@ -153,36 +171,46 @@ def test_without_his_note_today_says_where_to_write_it(mod):
                                 "[[Companies/Personal/Job search]]")
 
 
-def test_buttons_write_to_his_note_and_change_the_lists(mod):
-    board_state(mod)
-    entries = {"home": {**GMAIL}}
-    ctx = type("C", (), {"input": "too far"})()
-    res = mod.act(entries, ctx, "home", f"job-{key('IT Support Specialist', 'US Navy')}", "hide")
-    assert res["ok"], res
-    res = mod.act(entries, type("C", (), {"input": ""})(), "home",
-                  f"job-{key('Junior Software Developer', 'New York Jets')}", "applied")
-    assert res["ok"], res
-    text = (Path(os.environ["HISHO_ROOT"]) / "Companies/Personal/Job search.md").read_text()
-    assert text.startswith(NOTE.rstrip("\n"))                                   # his words untouched
-    assert "- 2026-11-20 Not for me: IT Support Specialist at US Navy — too far" in text
-    assert "- 2026-11-20 Applied: Junior Software Developer at New York Jets" in text
-    lines = mod.job_lines(entries, NOW, ZoneInfo("America/Los_Angeles"))
-    assert "    - Applied (1): Junior Software Developer, New York Jets" in lines
-    assert not any("good match" in l and "⭐" in l for l in lines)
-    assert any("1 you said no to" in l for l in lines)
-    assert mod.act(entries, ctx, "home", "job-nope", "hide")["ok"] is False
-
-
-def test_page_card_and_clean_up_guard(mod):
-    board_state(mod)
+def test_buttons_change_job_hunt_and_write_to_his_note(mod):
+    vault = hunt_state(mod)
+    import hisho.today
     entries = {"home": {**GMAIL}}
     sec = mod.details(entries, None)[0]
-    assert sec["title"] == "Job search"
-    assert [i["name"] for i in sec["items"]][:2] == ["⭐ Junior Software Developer, New York Jets", "❔ IT Support Specialist, US Navy"]
-    assert sec["items"][0]["url"] == "https://jobs.example/1" and [a["id"] for a in sec["items"][0]["actions"]] == ["applied", "hide"]
+    ids = {i["name"]: i["id"] for i in sec["items"]}
+    res = mod.act(entries, type("C", (), {"input": "too far"})(), "home", ids["💼 Help Desk, Acme (Riverton)"], "hide")
+    assert res["ok"], res
+    res = mod.act(entries, type("C", (), {"input": ""})(), "home",
+                  ids["💼 Junior Software Developer, New York Jets (Remote, $85k)"], "applied")
+    assert res["ok"], res
+    hunt = hisho.today.jobs_path(vault).read_text()
+    assert hisho.today.open_jobs(vault) == []
+    assert "- [x] Junior Software Developer, New York Jets" in hunt                          # ticked: moves to Applied
+    assert "## Closed or not for me\n- 2026-11-20: Help Desk, Acme (Riverton) (not for me: too far)" in hunt
+    text = (vault / "Companies/Personal/Job search.md").read_text()
+    assert text.startswith(NOTE.rstrip("\n"))                                               # his words untouched
+    assert "- 2026-11-20 Applied: Junior Software Developer at New York Jets" in text       # known to the ratings
+    assert mod.act(entries, type("C", (), {"input": ""})(), "home", ids["💼 Help Desk, Acme (Riverton)"], "hide")["ok"] is False
+    assert mod.details(entries, None)[0]["items"] == []
+
+
+def test_page_and_card_show_job_hunt_and_the_clean_up_guard_stays(mod):
+    hunt_state(mod)
+    entries = {"home": {**GMAIL}}
+    sec = mod.details(entries, None)[0]
+    assert sec["title"] == "Job search" and "Job hunt.md" in sec["facts"][0]
+    assert [i["name"] for i in sec["items"]] == ["💼 Junior Software Developer, New York Jets (Remote, $85k)",
+                                                 "💼 Help Desk, Acme (Riverton)"]
+    first = sec["items"][0]
+    assert first["url"] == "https://nyjets.example/careers/42"           # the employer's own opening, from its note
+    assert first["facts"][0] == "confirmed on their site, notes and cover letter ready"
+    assert [a["id"] for a in first["actions"]] == ["applied", "hide"]
+    assert not any("US Navy" in i["name"] or "Easy Co" in i["name"] for i in sec["items"])   # mail listings never shown
     card = mod.summary(entries, type("C", (), {"secret": lambda s, n: "pw"})())["card"]
-    assert card["title"] == "Job search" and card["rows"][1]["label"] == "Good matches" and card["rows"][1]["value"] == "1"
-    assert card["rows"][2]["url"] == "https://jobs.example/1"
+    assert card["title"] == "Job search"
+    assert [(r["label"], r["value"]) for r in card["rows"]][1:] == [
+        ("Jobs to apply to", "2"), ("Junior Software Developer, New York Jets (Remote, $85k)", ""),
+        ("Help Desk, Acme (Riverton)", "")]
+    assert card["rows"][2]["url"] == "https://nyjets.example/careers/42"
     msgs = {m["uid"]: m for m in mod.load_state("home")["messages"]}
     alert = {"group": "Newsletters", "from_addr": "donotreply@match.indeed.com", "subject": "New jobs"}
     assert mod.never_clean(alert, msgs[1], {}) == "has a job that fits you"
@@ -241,8 +269,8 @@ def test_an_unknown_sender_with_several_jobs_is_an_alert_not_a_person(mod):
     m["from_addr"] = "kim@jobsite.example"
     m["jobs"].append({**m["jobs"][0], "key": key("Help Desk", "Asm"), "title": "Help Desk"})
     mod.save_state("home", {"status": "ok", "uidvalidity": "1", "messages": [m]})
-    lines = mod.job_lines({"home": {**GMAIL}}, NOW, ZoneInfo("America/Los_Angeles"))
-    assert lines[1] == "    - ⭐ **2 good matches**"
+    people, b, _note = mod.job_board({"home": {**GMAIL}}, NOW)
+    assert people == [] and len(b["good"]) == 2          # read as an alert's listings, not a person writing
     assert mod.kind({"label": "Job search", "from_addr": "kimble@kimblegroup.com"}) == "jobalert"
 
 
@@ -255,6 +283,13 @@ def test_an_alert_hisho_archived_is_rated_again_when_the_note_changes(mod):
 def _tasks_note(vault):
     """Where Hisho keeps the owner's tasks: Tasks.md since Core split Today.md (11-25), Today.md before."""
     return vault / "Tasks.md" if (vault / "Tasks.md").exists() else vault / "Today.md"
+
+
+def _all_tasks(vault):
+    """His tasks, then the jobs to apply to: those live in Job hunt.md since 12-02 (read back with "apply to")."""
+    import hisho.today
+    jobs = [{**t, "text": hisho.today.JOB_TASK + t["text"]} for t in hisho.today.job_tasks(vault)]
+    return hisho.today.tasks(_tasks_note(vault).read_text()) + jobs
 
 
 def test_ready_jobs_and_people_waiting_go_on_today_once_and_applied_ticks_them(mod, monkeypatch):
@@ -272,13 +307,13 @@ def test_ready_jobs_and_people_waiting_go_on_today_once_and_applied_ticks_them(m
     tz = ZoneInfo("America/Los_Angeles")
     mod.jobs_to_today(entries, NOW, tz)
     mod.jobs_to_today(entries, NOW, tz)                       # each once
-    tasks = [t["text"] for t in hisho.today.tasks(_tasks_note(vault).read_text())]
+    tasks = [t["text"] for t in _all_tasks(vault)]
     assert tasks == [
         "Personal: reply to Pat Recruiter about a job: Interview Tuesday? (email of today; Add-ons > Email)",
         "Personal: apply to Junior Software Developer, New York Jets (Remote, $85k); likely real on their site, notes and "
         "cover letter ready: [[Companies/Personal/Job applications/New York Jets - Junior Software Developer|ready to apply]]"]
     assert mod.act(entries, type("C", (), {"input": ""})(), "home", f"job-{good}", "applied")["ok"]
-    after = {t["text"]: t["done"] for t in hisho.today.tasks(_tasks_note(vault).read_text())}
+    after = {t["text"]: t["done"] for t in _all_tasks(vault)}
     assert after[tasks[1]] is True and after[tasks[0]] is False
 
 
@@ -296,13 +331,13 @@ def test_unchecked_jobs_wait_and_only_a_few_go_on_today_a_day(mod, monkeypatch):
     mod._state_file("job-prep").write_text(json.dumps(prep))
     tz = ZoneInfo("America/Los_Angeles")
     mod.jobs_to_today({"home": {**GMAIL}}, NOW, tz)
-    tasks = [t["text"] for t in hisho.today.tasks(_tasks_note(vault).read_text())]
+    tasks = [t["text"] for t in _all_tasks(vault)]
     assert len(tasks) == mod.JOB_TASKS_PER_DAY and "Developer 8" in tasks[0]       # confirmed first
     assert not any("Developer 1," in t for t in tasks)                              # not found on their site: not a task
     mod.jobs_to_today({"home": {**GMAIL}}, NOW + dt.timedelta(hours=1), tz)
-    assert len(hisho.today.tasks(_tasks_note(vault).read_text())) == mod.JOB_TASKS_PER_DAY   # the day's share is used
+    assert len(_all_tasks(vault)) == mod.JOB_TASKS_PER_DAY   # the day's share is used
     mod.jobs_to_today({"home": {**GMAIL}}, NOW + dt.timedelta(days=1), tz)
-    assert len(hisho.today.tasks(_tasks_note(vault).read_text())) == 7              # the rest the next day
+    assert len(_all_tasks(vault)) == 7              # the rest the next day
 
 
 def test_the_employers_application_email_ticks_the_apply_task(mod):
@@ -329,7 +364,7 @@ def test_the_employers_application_email_ticks_the_apply_task(mod):
     mod.save_state("home", st)
     assert mod.applied_from_mail(entries, NOW) == [good]
     assert mod.applied_from_mail(entries, NOW) == []                   # once
-    done = {t["text"]: t["done"] for t in hisho.today.tasks(_tasks_note(vault).read_text())}
+    done = {t["text"]: t["done"] for t in _all_tasks(vault)}
     assert [d for t, d in done.items() if "apply to" in t] == [True]
     assert "Applied: Junior Software Developer at New York Jets — their email: Your application" in (
         vault / "Companies/Personal/Job search.md").read_text()
@@ -343,3 +378,18 @@ def test_an_application_email_matches_its_company_by_name_or_address(mod):
     assert mod._applied_to({"from_name": "Workday", "from_addr": "x@myworkday.com", "subject": "Thanks for applying",
                             "summary": "Honeywell Aerospace received your application"},
                            {"title": "Software AI Intern", "company": "Honeywell Aerospace"})
+
+
+def test_the_add_on_checks_job_hunts_postings_once_each_morning(mod):
+    """The owner (12-03): the email add-on runs the whole job list, the daily "is it still open?" check included."""
+    tz, ran = ZoneInfo("America/Los_Angeles"), []
+    entries = {"home": {**GMAIL}}
+    early = dt.datetime(2026, 11, 20, 13, 0, tzinfo=dt.timezone.utc)          # 5:00 AM PT: not yet
+    assert mod.recheck_jobs(entries, early, tz, run=ran.append) is False
+    at = early + dt.timedelta(minutes=45)
+    assert mod.recheck_jobs(entries, at, tz, run=ran.append) is True
+    assert mod.recheck_jobs(entries, at + dt.timedelta(hours=3), tz, run=ran.append) is False   # once a day
+    assert mod.recheck_jobs(entries, at + dt.timedelta(days=1), tz, run=ran.append) is True
+    assert ran == [Path(os.environ["HISHO_ROOT"])] * 2
+    assert mod.recheck_jobs({"biz": {**GMAIL, "company": "Acme", "personal": False}}, at + dt.timedelta(days=2), tz,
+                            run=ran.append) is False                       # no personal mailbox: no job list

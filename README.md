@@ -71,8 +71,10 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   reply pushes to the phone.
 - **Good job matches**: say what jobs you want in a vault note (`job_profile`, default
   `Companies/Personal/Job search.md`). Every listing in your job mail is rated against it (good, maybe, not a fit,
-  looks fake); the good ones lead Today.md with their links, a Job search card sits on the overview, and the page
-  lists them all with **Applied** and **Not for me**, which are written into the same note.
+  looks fake); a good one that checks out (notes and cover letter written, found on the employer's site) is added
+  to `Job hunt.md`, the one list of jobs to apply to. Today, the overview's Job search card and the page all show
+  that list, with **Applied** (ticked there) and **Not for me** (moved to its "Closed or not for me"); closed postings
+  are taken off each morning by Core.
 - **Events from email**: an email that names a date and time you're invited to or must attend gets an "Add to your
   calendar" card on Approvals; Approve puts it on your Hisho calendar as shown (Edit first to change it).
 - Messages stay on the Core machine (`~/.local/state/hisho/addons/email/`), never in the vault.

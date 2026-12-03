@@ -3149,11 +3149,12 @@ CARD_GOOD = 6   # good matches on the overview card
 
 
 def job_card(entries: dict[str, dict[str, Any]], now: dt.datetime) -> dict[str, Any] | None:
-    """The overview's Job search card: the good matches (each opens the listing), people writing, the maybes and how
-    many were left out."""
+    """The overview's Job search card: people writing about a job, then the jobs to apply to: the first few of Job
+    hunt.md, the one list of jobs (each opens its posting). The job mail's own listings are never shown here (12-03:
+    they kept postings that had closed long ago)."""
     people, b, note = job_board(entries, now)
-    page, rows = "#/addons/email", []
-    if not people and not any(b.values()):
+    hunt, page, rows = hunt_jobs(), "#/addons/email", []
+    if not people and not hunt and not any(b.values()):
         return None
     if people:
         waiting = sum(1 for m in people if m.get("pressing"))
@@ -3165,19 +3166,11 @@ def job_card(entries: dict[str, dict[str, Any]], now: dt.datetime) -> dict[str, 
         rows.append({"label": "Tell Hisho what jobs you want", "value": "", "url": page, "state": "warn",
                      "detail": f"write it in {jobs.PROFILE} (your Hisho notes)"})
         return {"title": "Job search", "rows": rows}
-    rows.append({"label": "Good matches", "value": str(len(b["good"])), "url": page, "state": "ok" if b["good"] else "",
-                 "detail": "jobs that fit what you want, from the last two weeks of job mail"})
-    for j in b["good"][:CARD_GOOD]:
-        rows.append({"label": _job_name(j), "value": "", "url": j.get("url") or page, "indent": True, "state": "ok",
-                     "detail": " · ".join(x for x in (j.get("place"), j.get("pay"), j.get("why"),
-                                                      f"{_clean(j['from'], 20)} {_short_day(j['received'], now, _tz())}") if x)})
-    if b["maybe"]:
-        rows.append({"label": "Maybe", "value": str(len(b["maybe"])), "url": page,
-                     "detail": "; ".join(_job_name(j) for j in b["maybe"][:3])})
-    left = len(b["no"]) + len(b["scam"]) + len(b["hidden"])
-    if left:
-        rows.append({"label": "Left out", "value": str(left), "url": page,
-                     "detail": f"{len(b['no'])} not a fit, {len(b['scam'])} look fake, {len(b['hidden'])} you said no to"})
+    rows.append({"label": "Jobs to apply to", "value": str(len(hunt)), "url": page, "state": "ok" if hunt else "",
+                 "detail": f"your {HUNT_NOTE} list; closed postings are taken off each morning"})
+    for j in hunt[:CARD_GOOD]:
+        rows.append({"label": j["name"], "value": "", "url": j["url"] or page, "indent": True, "state": "ok",
+                     "detail": j["detail"]})
     return {"title": "Job search", "rows": rows}
 
 
@@ -3355,43 +3348,65 @@ JOB_ACTIONS = [{"id": "applied", "label": "Applied"},
 
 
 def job_section(entries: dict[str, dict[str, Any]], now: dt.datetime, tz: Any) -> dict[str, Any] | None:
-    """The page's Job search section: every listing of the last two weeks, good matches first, each with Applied and
-    Not for me (both written in the owner's Job search note, where he can see and undo them)."""
+    """The page's Job search section: Job hunt.md's jobs to apply to (the same list Today shows), each with Applied
+    (ticked there) and Not for me (moved to its "Closed or not for me", and noted in the Job search note so the next
+    ratings know)."""
     personal = next((n for n, e in entries.items() if is_personal(e)), None)
     if personal is None:
         return None
-    people, b, note = job_board(entries, now)
-    if not people and not any(b.values()):
+    _people, b, note = job_board(entries, now)
+    hunt = hunt_jobs()
+    if not hunt and not any(b.values()):
         return None
-    facts = [f"What you want is your note {jobs.PROFILE} (Hisho notes). Change it and every job email is sorted again."]
+    facts = [f"These are your jobs to apply to: {HUNT_NOTE} in your Hisho notes, the same list Today shows. Hisho "
+             "adds a job from your job mail once its notes and cover letter are written and it was found on the "
+             "employer's site, and takes it off when the posting closes (checked each morning)."]
     if not jobs.note_key(note):
-        facts.append("That note is empty or missing, so nothing is sorted yet.")
-    else:
-        facts.append(f"Last two weeks: {len(b['good'])} good, {len(b['maybe'])} maybe, {len(b['no'])} not a fit, "
-                     f"{len(b['scam'])} look fake, {len(b['applied'])} applied, {len(b['hidden'])} you said no to"
-                     + (f"; {len(b['unrated'])} emails still being read" if b["unrated"] else "")
-                     + ". Job mail is never put on a clean-up card while it holds a good or maybe job.")
-
-    def item(j: dict[str, Any], icon: str, state: str, actions: list[dict[str, Any]]) -> dict[str, Any]:
-        where = " · ".join(x for x in (j.get("place"), j.get("pay")) if x)
-        return {"id": f"job-{j['key']}", "name": f"{icon} {_job_name(j)}", "url": j.get("url") or "", "state": state,
-                "facts": [x for x in (where, j.get("why"), f"{jobs.FIT_WORDS[j['fit']]} · from {j['from']}, "
-                          f"{when(j['received'], tz)}" + (f" · in {j['times']} alerts" if j.get("times", 1) > 1 else "")
-                          + (f" · you pressed {j['press']['what']} on {j['press']['day']}" if j.get("press") else "")) if x],
-                "actions": actions}
-    items = [item(j, "⭐", "ok", JOB_ACTIONS) for j in b["good"]]
-    items += [item(j, "❔", "up", JOB_ACTIONS) for j in b["maybe"]]
-    items += [item(j, "✅", "off", []) for j in b["applied"]]
-    items += [item(j, "⚠", "off", []) for j in b["scam"]]
-    items += [item(j, "·", "off", [JOB_ACTIONS[0]]) for j in b["no"] + b["hidden"]]
+        facts.append(f"Your note {jobs.PROFILE} is empty or missing, so no job mail is sorted yet.")
+    elif b["unrated"]:
+        facts.append(f"{len(b['unrated'])} job emails still being read.")
+    items = [{"id": f"hunt-{j['id']}", "name": f"💼 {j['name']}", "url": j["url"], "state": "ok",
+              "facts": [x for x in (j["detail"], f"notes: {j['note']}" if j["note"] else "") if x],
+              "actions": JOB_ACTIONS} for j in hunt]
     return {"title": "Job search", "entry": personal, "state": "ok", "facts": facts, "items": items}
+
+
+HUNT_NOTE = "Job hunt.md"   # Core's one list of jobs to apply to (hisho.today.JOBS_NOTE)
+
+
+def hunt_jobs() -> list[dict[str, Any]]:
+    """The open jobs in Job hunt.md, the one list of jobs every screen shows (Jonathan 2026-12-03: "why is it that i
+    have to fix things on different places"): {"id", "text", "name", "detail", "note", "url", "key"}. ``key`` is the
+    job's key in this add-on when it put the job there (for Applied's line in the Job search note), else ''."""
+    root = Path(os.environ.get("HISHO_ROOT") or "~/Hisho").expanduser()
+    try:
+        from hisho import today
+        open_jobs = today.open_jobs(root)
+    except Exception:  # noqa: BLE001 -- an older Core, or the note being edited: nothing to show this time
+        return []
+    keys = {today.job_body(v.get("text") or ""): k for k, v in _job_tasks().items() if v.get("job")}
+    out = []
+    for text in open_jobs:
+        head, _, tail = text.partition(";")
+        link = re.search(r"\[\[([^\]|#]+)", text)
+        note = link.group(1) if link else ""
+        url = ""
+        if note:
+            try:   # the employer's own opening found by the web check, else the email's link
+                from hisho.apply import apply_url
+                url = apply_url((root / f"{note.removesuffix('.md')}.md").read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 -- no note or no link: the row opens the Email page
+                pass
+        out.append({"id": hashlib.sha1(text.encode()).hexdigest()[:12], "text": text,
+                    "name": re.sub(r"\s*:?\s*\[\[.*$", "", head).strip(),
+                    "detail": re.sub(r"\s*:?\s*\[\[.*$", "", tail).strip(" ,"), "note": note,
+                    "url": jobs.safe_url(url) if url else "", "key": keys.get(text, "")})
+    return out
 
 
 JOB_DAYS = 14   # Today.md's Job search block: the last two weeks (a recruiter may wait a few days)
 
 
-TODAY_GOOD = 8      # good matches listed in Today.md (the page has them all)
-TODAY_MAYBE = 4    # maybes named in one line
 
 
 def job_board(entries: dict[str, dict[str, Any]], now: dt.datetime) -> tuple[list[dict[str, Any]], dict[str, Any], str]:
@@ -3419,21 +3434,12 @@ def _job_name(j: dict[str, Any]) -> str:
     return f"{j['title']}, {j['company']}" if j.get("company") else j["title"]
 
 
-def _job_md(j: dict[str, Any], now: dt.datetime, tz: Any) -> str:
-    """'[Junior Developer, Acme](link): Remote, $85k. Junior full stack, remote (Indeed, Wed)'."""
-    bits = ", ".join(b for b in (j.get("place"), j.get("pay")) if b)
-    return ((f"[{_job_name(j)}]({j['url']})" if j.get("url") else _job_name(j)) + (f": {bits}" if bits else "")
-            + (f". {j['why']}" if j.get("why") else "")
-            + f" ({_clean(j['from'], 24)}, {_short_day(j['received'], now, tz)}"
-            + (f", in {j['times']} alerts" if j.get("times", 1) > 1 else "") + ")")
-
-
 def job_lines(entries: dict[str, dict[str, Any]], now: dt.datetime, tz: Any) -> list[str]:
-    """Today.md's Job search block, first in the Email section: every person writing about a job (the ones waiting on
-    a reply first, likely scams marked), then the job boards' listings that fit what the owner's Job search note
-    says he wants, the maybes in a line, and how many didn't fit or look fake (left out here, never deleted)."""
+    """Emails.md's Job search block, first in the Email section: every person writing about a job (the ones waiting on
+    a reply first, likely scams marked), then one line pointing at Job hunt.md, where the jobs to apply to are. The
+    job mail's own listings are no longer listed here (12-03: a second list that kept closed postings)."""
     people, b, note = job_board(entries, now)
-    if not people and not any(b.values()):
+    if not people and not any(b.values()) and not hunt_jobs():
         return []
     page = jobs.PROFILE.removesuffix(".md")
     out = [f"- **Job search** ([[{page}|what you want]])"]
@@ -3453,28 +3459,9 @@ def job_lines(entries: dict[str, dict[str, Any]], now: dt.datetime, tz: Any) -> 
         out.append(f"    - {n} job board email{'s' * (n != 1)} not sorted for you: write what jobs you want in "
                    f"[[{page}]] and Hisho picks out the good ones")
         return out
-    if b["good"]:
-        out.append(f"    - ⭐ **{len(b['good'])} good match{'es' * (len(b['good']) != 1)}**")
-        prep = _prep_state()
-        out += [f"        - {_job_md(j, now, tz)}" + (f" · 💼 [[{prep[j['key']]['note']}|ready to apply]]"
-                                                     + (" ✅ confirmed on their site" if prep[j["key"]].get("web") == "confirmed" else "")
-                                                     if (prep.get(j["key"]) or {}).get("note") else "")
-                for j in b["good"][:TODAY_GOOD]]
-        if len(b["good"]) > TODAY_GOOD:
-            out.append(f"        - …and {len(b['good']) - TODAY_GOOD} more (Add-ons > Email)")
-    elif any(b[f] for f in ("maybe", "no", "scam")):
-        out.append("    - No good match in the last two weeks.")
-    if b["maybe"]:
-        out.append(f"    - Maybe ({len(b['maybe'])}): " + "; ".join(_job_name(j) for j in b["maybe"][:TODAY_MAYBE])
-                   + ("; …" if len(b["maybe"]) > TODAY_MAYBE else ""))
-    if b["applied"]:
-        out.append(f"    - Applied ({len(b['applied'])}): " + "; ".join(_job_name(j) for j in b["applied"][:4])
-                   + ("; …" if len(b["applied"]) > 4 else ""))
-    left = [f"{len(b['no'])} not a fit"] if b["no"] else []
-    left += [f"{len(b['scam'])} look fake"] if b["scam"] else []
-    left += [f"{len(b['hidden'])} you said no to"] if b["hidden"] else []
-    if left:
-        out.append(f"    - Left out: {', '.join(left)} (still in your mailbox; all listed on Add-ons > Email)")
+    hunt = hunt_jobs()
+    if hunt:   # the jobs themselves live in Job hunt.md only (12-03): never a second list here
+        out.append(f"    - 💼 {len(hunt)} job{'s' * (len(hunt) != 1)} to apply to: [[{HUNT_NOTE.removesuffix('.md')}]]")
     if b["unrated"]:
         n = len(b["unrated"])
         out.append(f"    - {n} job board email{'s' * (n != 1)} still being read")
@@ -3664,7 +3651,46 @@ def proposals(entries: dict[str, dict[str, Any]], ctx: Any) -> list[dict[str, An
             out.append(_compose_card(name, entry, c))
     applied_from_mail(entries, now)
     jobs_to_today(entries, now, tz)
+    recheck_jobs(entries, now, tz)
     return out
+
+
+RECHECK_AT = dt.time(5, 30)   # the morning check of Job hunt.md's postings, owner's time
+
+
+def recheck_jobs(entries: dict[str, dict[str, Any]], now: dt.datetime, tz: Any,
+                 run: Callable[[Path], Any] | None = None) -> bool:
+    """Once a day from 5:30 AM: open every job on Job hunt.md in Core's enclosed browser and take the closed ones off
+    (to "Closed or not for me"). This add-on runs the whole job list (the owner, 12-03: "it should curate the list
+    daily and check what is still available"), so the check is here, not a Core timer. In the background: it takes
+    minutes. True when it started one."""
+    local = now.astimezone(tz)
+    if not any(is_personal(e) for e in entries.values()) or local.time() < RECHECK_AT:
+        return False
+    path = _state_file("job-recheck")
+    try:
+        if json.loads(path.read_text()).get("day") == local.date().isoformat():
+            return False
+    except (OSError, ValueError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_text(json.dumps({"day": local.date().isoformat(), "at": now.isoformat(timespec="seconds")}))
+    root = Path(os.environ.get("HISHO_ROOT") or "~/Hisho").expanduser()
+
+    def go() -> None:
+        try:
+            if run is not None:
+                run(root)
+                return
+            from hisho import apply
+            apply.recheck(root)
+        except Exception:  # noqa: BLE001 -- an older Core or no worker: tomorrow's check tries again
+            pass
+    if run is not None:
+        go()
+    else:
+        threading.Thread(target=go, name="email-job-recheck", daemon=True).start()
+    return True
 
 
 def _stream_cards(name: str, entry: dict[str, Any], company: str, sname: str, folder: str, st: dict[str, Any],
@@ -3970,6 +3996,8 @@ def act(entries: dict[str, dict[str, Any]], ctx: Any, entry: str, item: str, act
         st["review"] = review
         save_state(entry, st)
         return {"ok": True, "message": "Done: off the list." if action == "done" else "Off the list: Hisho won't mention it again."}
+    if item.startswith("hunt-") and action in ("applied", "hide"):
+        return hunt_press(entries, ctx, item.removeprefix("hunt-"), action)
     if item.startswith("job-") and action in ("applied", "hide"):
         return job_press(entries, ctx, item.removeprefix("job-"), action)
     if item.startswith("reply-") and action == "reply" and entry in entries:
@@ -4049,6 +4077,35 @@ def job_press(entries: dict[str, dict[str, Any]], ctx: Any, key: str, action: st
         return {"ok": False, "error": f"Couldn't write to {jobs.PROFILE}"}
     _tick_job_task(key)
     return {"ok": True, "message": f"{what}: noted in {jobs.PROFILE}. Delete that line there to undo it."}
+
+
+def hunt_press(entries: dict[str, dict[str, Any]], ctx: Any, jid: str, action: str) -> dict[str, Any]:
+    """Applied / Not for me on a job of Job hunt.md: Applied ticks it there (it moves to Applied), Not for me moves it
+    to "Closed or not for me"; either is also a line in the Job search note when the job came from job mail, so the
+    next ratings know."""
+    job = next((j for j in hunt_jobs() if j["id"] == jid), None)
+    if job is None:
+        return {"ok": False, "error": f"That job isn't on {HUNT_NOTE} any more"}
+    why = " ".join(str(getattr(ctx, "input", "") or "").split())[:120]
+    what = "Applied" if action == "applied" else "Not for me"
+    root = Path(os.environ.get("HISHO_ROOT") or "~/Hisho").expanduser()
+    try:
+        from hisho import today
+        if action == "applied":
+            today.set_job(root, job["text"], True)
+        else:
+            today.drop_job(root, job["text"], f"not for me: {why}" if why else "not for me",
+                           today=_now().astimezone(_tz()).date())
+    except (KeyError, ValueError) as exc:
+        return {"ok": False, "error": f"Couldn't change {HUNT_NOTE}: {exc}"}
+    personal = next((e for e in entries.values() if is_personal(e)), None)
+    _people, b, _note = job_board(entries, _now())
+    row = next((j for rows in b.values() for j in rows if isinstance(j, dict) and j.get("key") == job["key"]), None)
+    if personal is not None and row is not None:
+        jobs.log_press(personal, what, row, _now(), why=why)
+    return {"ok": True, "message": f"{what}: {job['name']}. " + (
+        f"Ticked in {HUNT_NOTE}; it moves to Applied." if action == "applied"
+        else f"Moved to Closed or not for me in {HUNT_NOTE}.")}
 
 
 def _offer(name: str, entry: dict[str, Any], c: dict[str, Any]) -> str:
