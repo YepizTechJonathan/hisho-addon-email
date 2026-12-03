@@ -153,7 +153,7 @@ def hunt_state(mod):
 
 
 def test_the_email_brief_points_at_job_hunt_and_lists_no_jobs_of_its_own(mod):
-    """Jonathan 2026-12-03: the Email add-on kept its own list of job matches (every listing of two weeks of job mail),
+    """The owner (2026-12-03): the Email add-on kept its own list of job matches (every listing of two weeks of job mail),
     so jobs long closed still showed after Job hunt.md was cleaned. Job hunt.md is now the one list."""
     hunt_state(mod)
     lines = mod.job_lines({"home": {**GMAIL}}, NOW, ZoneInfo("America/Los_Angeles"))

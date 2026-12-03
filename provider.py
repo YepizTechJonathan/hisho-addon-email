@@ -3375,7 +3375,7 @@ HUNT_NOTE = "Job hunt.md"   # Core's one list of jobs to apply to (hisho.today.J
 
 
 def hunt_jobs() -> list[dict[str, Any]]:
-    """The open jobs in Job hunt.md, the one list of jobs every screen shows (Jonathan 2026-12-03: "why is it that i
+    """The open jobs in Job hunt.md, the one list of jobs every screen shows (the owner, 2026-12-03: "why is it that i
     have to fix things on different places"): {"id", "text", "name", "detail", "note", "url", "key"}. ``key`` is the
     job's key in this add-on when it put the job there (for Applied's line in the Job search note), else ''."""
     root = Path(os.environ.get("HISHO_ROOT") or "~/Hisho").expanduser()

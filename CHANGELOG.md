@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.1
+
+- No personal names in the code (the store pin refused 0.38.0).
+
 ## 0.38.0
 
 - One list of jobs: Job hunt.md (the owner, 12-03: after Job hunt was cleaned, the Email page still showed postings
