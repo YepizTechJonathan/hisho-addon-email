@@ -3184,7 +3184,10 @@ def with_purchases(card: dict[str, Any] | None, entries: dict[str, dict[str, Any
                       "detail": _clean(r["status"] if house else r["detail"], 160)})
     if not card:
         return {"title": "Things you bought", "rows": extra}
-    return {"title": f"{card['title']} and purchases", "rows": [*card["rows"], *extra]}
+    rows = list(card["rows"])
+    while len(rows) + len(extra) > CARD_ROWS and any(r.get("indent") for r in rows):   # Core and HA show 12
+        rows.pop(max(i for i, r in enumerate(rows) if r.get("indent")))
+    return {"title": f"{card['title']} and purchases", "rows": [*rows, *extra][:CARD_ROWS]}
 
 
 CARD_GOOD = 6   # good matches on the overview card
@@ -3455,6 +3458,7 @@ JOB_DAYS = 14   # Today.md's Job search block: the last two weeks (a recruiter m
 
 _BOUGHT_LOCK = threading.Lock()   # every mailbox's poll writes the same note
 PURCHASE_CARD = 6                 # purchases named on the overview card
+CARD_ROWS = 12                    # rows Home Assistant's add-on card takes (ha_integration._card); jobs make room
 
 
 def track_purchases(entry: dict[str, Any], state: dict[str, Any], cats: dict[str, Any], kept: list[dict[str, Any]],

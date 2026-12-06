@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.3
+
+- The overview card keeps to 12 rows (what Home Assistant's card takes): fewer job rows make room for purchases.
+
 ## 0.39.2
 
 - Home Assistant shows the overview card too (`ha_card`): this add-on is private, so Core never sent HA its `card`,

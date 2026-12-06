@@ -149,3 +149,12 @@ def test_an_email_that_ends_it_moves_it_under_arrived(mod):
     assert mod.bought.waiting() == []
     done = note().split("## Arrived or done")[1]
     assert done.startswith("\n- [x] **Fragmentary Order") and "Latest (Dec 3): delivered" in done
+
+
+def test_the_card_keeps_to_twelve_rows_jobs_make_room(mod):
+    first_order(mod)
+    jobs = {"title": "Job search", "rows": [{"label": "Jobs to apply to"}] + [{"label": f"job {i}", "indent": True}
+                                                                             for i in range(11)]}
+    card = mod.with_purchases(jobs, {"home": {**GMAIL}}, NOW)
+    assert len(card["rows"]) == 12 and card["rows"][-2]["label"] == "Things you bought, on the way"
+    assert card["rows"][-1]["label"].endswith("Fragmentary Order: Prime Batch Founder Package")
