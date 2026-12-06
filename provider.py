@@ -54,6 +54,9 @@ _spec.loader.exec_module(mailconf)
 _spec = importlib.util.spec_from_file_location("hisho_addon_email_jobs", Path(__file__).with_name("jobs.py"))
 jobs = importlib.util.module_from_spec(_spec)   # the job hunt: which listings fit the owner (his Job search note)
 _spec.loader.exec_module(jobs)
+_spec = importlib.util.spec_from_file_location("hisho_addon_email_purchases", Path(__file__).with_name("purchases.py"))
+bought = importlib.util.module_from_spec(_spec)   # things he bought still on the way (his Purchases note)
+_spec.loader.exec_module(bought)
 
 LABELS = ("Needs reply", "Customer request", "Bill or invoice", "Deadline", "Newsletter", "Junk")
 NEEDS_YOU = ("Needs reply", "Customer request", "Deadline", "Bill or invoice", "Job search")   # Today.md lists these
@@ -753,6 +756,9 @@ def never_clean(c: dict[str, Any], m: dict[str, Any] | None, clean: dict[str, An
     word = next((w for w in clean.get("keep_words") or [] if w and w.lower() in text), "")
     if word:
         return f"you keep anything about {word}"
+    p = bought.bought_from(c.get("from_addr"))
+    if p:
+        return f"from where you bought {p['item']} (on your Purchases list)"
     alert = job_alert(c, m)
     if m is not None and m.get("scam") and not m.get("answered"):
         return ""   # the labeller read it: a likely job scam (asks for money, ID, bank details...)
@@ -1035,7 +1041,7 @@ def assist_plan(entry: dict[str, Any], clean: dict[str, Any], kept: list[dict[st
             # the job mail; one waiting on him stays in front (its task is on Today)
             files.setdefault(jobs_folder(entry), []).append(_item(uid, c, "Job email"))
             continue
-        if c.get("group") == "Social" and not kw:   # he gets these in the apps themselves: gone, not mentioned
+        if c.get("group") == "Social" and not kw and not bought.bought_from(c.get("from_addr")):   # he gets these in the apps themselves: gone, not mentioned
             trash.append(_item(uid, c, "Social"))
             continue
         if c.get("group") in NOTE_GROUPS and not junk and not kw and age >= FILE_HOURS:
@@ -1045,6 +1051,10 @@ def assist_plan(entry: dict[str, Any], clean: dict[str, Any], kept: list[dict[st
                 and not (m or {}).get("pressing") and not kw and age >= FILE_HOURS:
             # a statement ready, money received, a payment scheduled: a record, filed with the payments
             files.setdefault(file_folder(entry, "Payments", found or []), []).append(_item(uid, c, "Payments"))
+            continue
+        if c.get("group") in (*CLEAN_GROUPS, "Social") and not scam and not junk and bought.bought_from(c.get("from_addr")):
+            if age >= FILE_HOURS:   # 0.39.0: Hisho wrote what it says on the Purchases line; the email is kept with the receipts
+                files.setdefault(file_folder(entry, "Receipts", found or []), []).append(_item(uid, c, "Purchase update"))
             continue
         if c.get("group") in CLEAN_GROUPS or alert or scam:
             if never_clean(c, m, clean):
@@ -2504,6 +2514,12 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
     if scanning:
         try:
             clean = sort_for_cleanup(entry, clean, kept, now, ask)
+        except Exception as exc:  # noqa: BLE001 -- tried again at the next poll
+            clean["error"] = str(exc)[:200]
+    if not junk:   # 0.39.0: before the assistant moves anything, so a seller's email is read while it's still here
+        track_purchases(entry, state, (clean or {}).get("cats") or {}, kept, now, ask)
+    if scanning:
+        try:
             if assistant_on(entry):   # 0.21.0: it acts itself, no card
                 found = load_state(name.split("--")[0]).get("folders_found") or []
                 seen = (state.get("review") or {}).get("seen") or {}
@@ -3138,11 +3154,31 @@ def summary(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
         # Needs you item of its own (the owner, 2026-11-23)
     state = "warn" if "error" in states else "unknown" if all(s in ("waiting", "starting") for s in states) else "ok"
     out = {"state": state, "headline": " · ".join(heads), "problems": problems}
-    if any(is_personal(e) for e in entries.values()):
-        card = job_card(entries, now)
-        if card:
-            out["card"] = card
+    card = job_card(entries, now) if any(is_personal(e) for e in entries.values()) else None
+    card = with_purchases(card, entries, now)
+    if card:
+        out["card"] = card
     return out
+
+
+def with_purchases(card: dict[str, Any] | None, entries: dict[str, dict[str, Any]],
+                   now: dt.datetime) -> dict[str, Any] | None:
+    """The overview card (Home Assistant's add-on card shows the same): the job rows, then the things he bought
+    that are still on the way, from Purchases.md."""
+    rows = purchase_rows(entries, now)
+    if not rows:
+        return card
+    page = "#/addons/email"
+    fresh = [r for r in rows if r["new"]]
+    extra = [{"label": "Things you bought, on the way", "value": str(len(rows)), "url": page,
+              "state": "warn" if fresh else "ok",
+              "detail": f"{len(fresh)} with news" if fresh else f"your {bought.NOTE} list"}]
+    for r in sorted(rows, key=lambda r: not r["new"])[:PURCHASE_CARD]:
+        extra.append({"label": ("🆕 " if r["new"] else "") + r["name"], "value": "", "url": page, "indent": True,
+                      "state": "warn" if r["new"] else "ok", "detail": _clean(r["detail"], 160)})
+    if not card:
+        return {"title": "Things you bought", "rows": extra}
+    return {"title": f"{card['title']} and purchases", "rows": [*card["rows"], *extra]}
 
 
 CARD_GOOD = 6   # good matches on the overview card
@@ -3339,8 +3375,8 @@ def details(entries: dict[str, dict[str, Any]], ctx: Any) -> list[dict[str, Any]
             facts.append(f"Sent folder: {st['sent']['error']} (answered mail can't be spotted)")
         out.append({"title": f"{company} · {entry.get('address')}", "entry": name,
                     "state": {"ok": "ok", "error": "warn"}.get(status, "unknown"), "facts": facts, "items": items})
-    section = job_section(entries, now, tz)
-    return ([section] if section else []) + out
+    section, things = job_section(entries, now, tz), purchase_section(entries, now)
+    return ([section] if section else []) + ([things] if things else []) + out
 
 
 JOB_ACTIONS = [{"id": "applied", "label": "Applied"},
@@ -3405,6 +3441,72 @@ def hunt_jobs() -> list[dict[str, Any]]:
 
 
 JOB_DAYS = 14   # Today.md's Job search block: the last two weeks (a recruiter may wait a few days)
+
+# ── things he bought, still on the way (0.39.0) ───────────────────────────
+# The owner, 2026-12-06: a game he preordered never showed anywhere; its receipts were filed
+# as "no action" and the studio's next email was trashed as a newsletter. Purchases.md is the one list (purchases.py);
+# the page, the overview card (also Home Assistant's), Emails.md and Today.md's line all show that note.
+
+_BOUGHT_LOCK = threading.Lock()   # every mailbox's poll writes the same note
+PURCHASE_CARD = 6                 # purchases named on the overview card
+
+
+def track_purchases(entry: dict[str, Any], state: dict[str, Any], cats: dict[str, Any], kept: list[dict[str, Any]],
+                    now: dt.datetime, ask: Callable[[str], str] | None = None) -> None:
+    """Order, shipping and release emails onto Purchases.md (and a seller's later email onto its line); what one asks
+    him to do goes on Today with where it came from. Never raises: what failed is read again at the next poll."""
+    try:
+        with _BOUGHT_LOCK:
+            got, todos = bought.track(kept, cats, state.get("purchases") or {}, now, _tz(), ask or _claude)
+        state["purchases"] = got
+        for t in todos:
+            if not task_fresh(t):
+                continue
+            from hisho.today import add_task
+            add_task(bought.vault(), f"{t['todo']} ({t['item']}: {t['from']} email of {t['date']}, "
+                                     f"{entry.get('company') or ''} mailbox; see [[{bought.NOTE.removesuffix('.md')}]])")
+    except Exception as exc:  # noqa: BLE001
+        state["purchases_error"] = str(exc)[:200]
+
+
+def _purchase_updates(entries: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the seller emails said, from every folder's poll."""
+    return [u for name, entry in entries.items() for sname, _f in streams(name, entry)
+            for u in (load_state(sname).get("purchases") or {}).get("updates") or []]
+
+
+def purchase_rows(entries: dict[str, dict[str, Any]], now: dt.datetime) -> list[dict[str, Any]]:
+    """Purchases.md's open purchases for the screens: {key, name, detail, new: the newest update from the last days}."""
+    updates = _purchase_updates(entries)
+    return [{"key": p["key"], "name": n, "detail": d, "new": bought.recent(updates, p["key"], now)}
+            for p in bought.waiting() for n, d in [bought.summary_of(p)]]
+
+
+def purchase_lines(entries: dict[str, dict[str, Any]], now: dt.datetime) -> list[str]:
+    """Emails.md's block of things he bought that are still on the way (a fresh update first, marked new)."""
+    rows = purchase_rows(entries, now)
+    if not rows:
+        return []
+    page = bought.NOTE.removesuffix(".md")
+    out = [f"- **🛍️ Things you bought, on the way** ([[{page}]]: {len(rows)})"]
+    for r in sorted(rows, key=lambda r: not r["new"]):
+        out.append(f"    - {'🆕 ' if r['new'] else ''}{r['name']}: {_clean(r['detail'], 260)}")
+    return out
+
+
+def purchase_section(entries: dict[str, dict[str, Any]], now: dt.datetime) -> dict[str, Any] | None:
+    """The page's section of the same list."""
+    rows = purchase_rows(entries, now)
+    if not rows:
+        return None
+    facts = [f"Things you bought that haven't arrived or aren't over yet: {bought.NOTE} in your Hisho notes, the same "
+             "list Today and Home Assistant show. Hisho adds them from your order emails and writes each new email "
+             "from the seller on its line; their emails are kept with your receipts, never trashed. Tick one in the "
+             "note when it's over."]
+    items = [{"id": f"bought-{r['key']}", "name": f"🛍️ {r['name']}", "state": "warn" if r["new"] else "ok",
+              "facts": [r["detail"]] + ([f"New ({when(r['new']['at'], _tz())}): {r['new']['subject']}"]
+                                        if r["new"] else [])} for r in rows]
+    return {"title": "Things you bought", "entry": next(iter(entries), ""), "state": "ok", "facts": facts, "items": items}
 
 
 
@@ -3485,6 +3587,7 @@ def morning(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
     if not entries:
         return {}
     now, tz, lines = _now(), _tz(), job_lines(entries, _now(), _tz())
+    lines += purchase_lines(entries, now)
     for name, entry in entries.items():
         st, company = load_state(name), entry.get("company") or name
         status = st.get("status") or "starting"

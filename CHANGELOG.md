@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.39.0
+
+- Things you bought, on the way (the owner, 12-06: a game he preordered never showed anywhere: its order emails were
+  filed as receipts with "no action needed" and the studio's next email was taken for a newsletter and trashed).
+  `Purchases.md` in the vault is the one list (`purchases.py`, Core `today.PURCHASES_NOTE`): an order, receipt,
+  shipping or release email for something that hasn't arrived or isn't over yet (a preorder, a shipment, early
+  access, a game in development) puts it under "On the way", and each later email from that seller is read
+  (Claude, no tools) and written on its line. A to-do one asks of him (pick a test slot, confirm an address) goes on
+  Today with where it came from. The seller's mail is never trashed while the purchase is on the list: it is filed
+  with the receipts. Tick the line (or move it under "Arrived or done") and Hisho stops following it.
+- Every screen shows that note: Emails.md's "Things you bought, on the way" block, the page's "Things you bought"
+  section, and the overview card (also Home Assistant's add-on card: "Job search and purchases"); Today.md's
+  Everything else counts it (Core).
+
 ## 0.38.1
 
 - No personal names in the code (the store pin refused 0.38.0).

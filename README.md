@@ -75,6 +75,10 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   to `Job hunt.md`, the one list of jobs to apply to. Today, the overview's Job search card and the page all show
   that list, with **Applied** (ticked there) and **Not for me** (moved to its "Closed or not for me"); closed postings
   are taken off each morning by Core.
+- **Things you bought, on the way**: an order, shipping or release email for something that hasn't arrived or
+  isn't over yet (a preorder, a shipment, early access, a game in development) goes on `Purchases.md` in your vault,
+  and each later email from that seller is written on its line (and kept with your receipts, never trashed). Emails,
+  Today, the page and the overview card show that list; tick a line when it's over.
 - **Events from email**: an email that names a date and time you're invited to or must attend gets an "Add to your
   calendar" card on Approvals; Approve puts it on your Hisho calendar as shown (Edit first to change it).
 - Messages stay on the Core machine (`~/.local/state/hisho/addons/email/`), never in the vault.
