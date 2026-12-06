@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.2
+
+- Home Assistant shows the overview card too (`ha_card`): this add-on is private, so Core never sent HA its `card`,
+  and the Job search card never reached the house screens. HA's copy has the job list and each purchase's name and
+  where it stands, without prices or anything an email said.
+
 ## 0.39.1
 
 - A purchase an email ends (delivered, released, refunded, cancelled) moves under "Arrived or done", ticked.

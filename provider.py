@@ -3155,14 +3155,19 @@ def summary(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
     state = "warn" if "error" in states else "unknown" if all(s in ("waiting", "starting") for s in states) else "ok"
     out = {"state": state, "headline": " · ".join(heads), "problems": problems}
     card = job_card(entries, now) if any(is_personal(e) for e in entries.values()) else None
-    card = with_purchases(card, entries, now)
-    if card:
-        out["card"] = card
+    full = with_purchases(card, entries, now)
+    if full:
+        out["card"] = full
+    # this add-on is private (other people's mail), so Home Assistant gets only ha_card: his own job list and what he
+    # bought (name and where it stands; no price, no email text), the same rows the dashboard's card leads with
+    house = with_purchases(card, entries, now, house=True)
+    if house:
+        out["ha_card"] = house
     return out
 
 
 def with_purchases(card: dict[str, Any] | None, entries: dict[str, dict[str, Any]],
-                   now: dt.datetime) -> dict[str, Any] | None:
+                   now: dt.datetime, house: bool = False) -> dict[str, Any] | None:
     """The overview card (Home Assistant's add-on card shows the same): the job rows, then the things he bought
     that are still on the way, from Purchases.md."""
     rows = purchase_rows(entries, now)
@@ -3175,7 +3180,8 @@ def with_purchases(card: dict[str, Any] | None, entries: dict[str, dict[str, Any
               "detail": f"{len(fresh)} with news" if fresh else f"your {bought.NOTE} list"}]
     for r in sorted(rows, key=lambda r: not r["new"])[:PURCHASE_CARD]:
         extra.append({"label": ("🆕 " if r["new"] else "") + r["name"], "value": "", "url": page, "indent": True,
-                      "state": "warn" if r["new"] else "ok", "detail": _clean(r["detail"], 160)})
+                      "state": "warn" if r["new"] else "ok",
+                      "detail": _clean(r["status"] if house else r["detail"], 160)})
     if not card:
         return {"title": "Things you bought", "rows": extra}
     return {"title": f"{card['title']} and purchases", "rows": [*card["rows"], *extra]}
@@ -3478,7 +3484,8 @@ def _purchase_updates(entries: dict[str, dict[str, Any]]) -> list[dict[str, Any]
 def purchase_rows(entries: dict[str, dict[str, Any]], now: dt.datetime) -> list[dict[str, Any]]:
     """Purchases.md's open purchases for the screens: {key, name, detail, new: the newest update from the last days}."""
     updates = _purchase_updates(entries)
-    return [{"key": p["key"], "name": n, "detail": d, "new": bought.recent(updates, p["key"], now)}
+    return [{"key": p["key"], "name": n, "detail": d, "status": bought.status_of(p),
+             "new": bought.recent(updates, p["key"], now)}
             for p in bought.waiting() for n, d in [bought.summary_of(p)]]
 
 

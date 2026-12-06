@@ -135,6 +135,10 @@ def test_every_screen_shows_the_note(mod):
     assert card["rows"][1]["label"] == "🆕 Fragmentary Order: Prime Batch Founder Package" and card["rows"][1]["indent"]
     both = mod.with_purchases({"title": "Job search", "rows": [{"label": "Jobs to apply to"}]}, entries, NOW)
     assert both["title"] == "Job search and purchases" and len(both["rows"]) == 3
+    house = mod.with_purchases(None, entries, NOW, house=True)
+    assert house["rows"][1]["detail"] == "In development; closed test access"      # no price, no email text
+    out = mod.summary(entries, type("C", (), {"secret": lambda s, n: "pw"})())
+    assert out["ha_card"]["rows"][1]["detail"] == house["rows"][1]["detail"] and "79.99" in out["card"]["rows"][1]["detail"]
 
 
 def test_an_email_that_ends_it_moves_it_under_arrived(mod):

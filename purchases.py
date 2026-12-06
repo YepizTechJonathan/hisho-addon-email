@@ -336,3 +336,8 @@ def summary_of(p: dict[str, Any]) -> tuple[str, str]:
     if meta.get("latest"):
         detail += f". Latest ({meta.get('latest_day') or ''}): {_LEAD_DATE.sub('', meta['latest'])}"
     return p["item"], detail
+
+
+def status_of(p: dict[str, Any]) -> str:
+    """Only where a purchase stands (no price, no email text), for the house screens."""
+    return str(_meta(p["line"]).get("status") or "On the way").rstrip(".")
