@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.1
+
+- A purchase an email ends (delivered, released, refunded, cancelled) moves under "Arrived or done", ticked.
+- An ordinary store order over 3 weeks old with no sign it's still coming is taken as arrived, not added.
+- A line's latest news no longer repeats the email's date.
+
 ## 0.39.0
 
 - Things you bought, on the way (the owner, 12-06: a game he preordered never showed anywhere: its order emails were

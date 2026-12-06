@@ -39,6 +39,8 @@ BATCH = 12
 _LOOKS = re.compile(r"\b(order|pre-?order|purchas|receipt|invoice|ship|deliver|tracking|dispatch|backorder|"
                     r"founder|backer|pledge|early access|beta|playtest|test session|closed test|release|launch|"
                     r"available now|download|activation|access (is )?(now )?active|your (game|copy|key))", re.I)
+_LEAD_DATE = re.compile(r"^\s*\d{4}-\d{2}-\d{2}\s*[:,-]\s*")   # the email's own date, said again by Claude
+_OVER = re.compile(r"^\s*(arrived|over|delivered|cancel+ed|refunded|released)\b", re.I)
 _LINE = re.compile(r"^- \[(?P<tick>[ xX])\] (?P<body>.*?)\s*<!-- purchase (?P<meta>\{.*\}) -->\s*$")
 
 
@@ -118,11 +120,11 @@ def _render(p: dict[str, Any]) -> str:
     head = f"**{_short(p['item'], 80)}**" + "".join(f" · {_short(p[k], 60)}" for k in ("store", "price") if p.get(k))
     if p.get("ordered"):
         head += f" · ordered {p['ordered']}"
-    body = head + (f": {_short(p['status'], 200)}" if p.get("status") else "")
+    body = head + (f": {_short(p['status'], 200).rstrip('.')}." if p.get("status") else "")
     if p.get("expect"):
         body += f" Expected: {_short(p['expect'], 60)}."
     if p.get("latest"):
-        body += f" Latest ({p['latest_day']}): {_short(p['latest'], 220)}"
+        body += f" Latest ({p.get('latest_day') or ''}): {_short(_LEAD_DATE.sub('', p['latest']), 220)}"
     meta = {"key": p["key"], "item": _short(p["item"], 80), "domains": sorted(set(p["domains"]))[:6],
             **{k: p[k] for k in ("store", "price", "ordered", "status", "expect", "latest", "latest_day", "latest_at")
                if p.get(k)}}
@@ -161,6 +163,11 @@ def save(changes: list[dict[str, Any]], root: Path | None = None) -> None:
         while end > start and not lines[end - 1].strip():
             end -= 1
         lines.insert(end, _render(p))
+    over = [i for i, line in enumerate(lines) if line.startswith("- [ ]") and _OVER.match(str(_meta(line).get("status") or ""))]
+    moved = [lines[i].replace("- [ ]", "- [x]", 1) for i in over]
+    lines = [line for i, line in enumerate(lines) if i not in over]
+    at = lines.index(DONE_HEADING) + 1
+    lines[at:at] = moved   # an email said it's over (delivered, released, refunded): kept for the record
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".md.tmp")
     tmp.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -178,14 +185,16 @@ For each email answer one line of JSON and nothing else:
 {{"id": N, "kind": "new|update|none", "key": "<the list's key, for an update>", "item": "<what he bought, at most 8
 words>", "store": "<who sold it>", "price": "<with currency, or empty>", "ordered": "<YYYY-MM-DD or empty>",
 "status": "<where it stands, at most 20 words>", "expect": "<when it arrives, ships or releases, or empty>",
-"latest": "<what this email says that he should know, at most 30 words, dates included>", "seller": "<the seller's
+"latest": "<what this email says that he should know, at most 30 words, with any dates it names; don't start
+with the email's own date>", "seller": "<the seller's
 own web domain, e.g. cor3.gg, or empty>", "todo": "<empty, or what it asks him to do, at most 12 words, with the
 date>"}}
 
 new = an order, receipt or confirmation for something he bought that has NOT arrived or is NOT over yet: a preorder,
 something shipping or backordered, a game or product still in development, early access, a closed test or beta,
 a crowdfunding pledge, a delivery still to come. Not new: something already delivered or used up (a meal, a ride, a
-movie ticket, a bill, a subscription renewal, a download he already has), a payment confirmation alone, an ad.
+movie ticket, a bill, a subscription renewal, a download he already has), a payment confirmation alone, an ad, and
+an ordinary store order (Amazon, a shop) placed over 3 weeks before today with no sign it is still coming: it came.
 update = an email about something on the list (same seller or the same item): shipped, delivered, a release date,
 a test session scheduled, access opened, delayed, cancelled, refunded, a welcome to a community it came with.
 Set status to "Arrived" or "Over" when this email ends it (delivered, released and playable, refunded, cancelled).
@@ -323,7 +332,7 @@ def summary_of(p: dict[str, Any]) -> tuple[str, str]:
             if b]
     detail = " · ".join(bits)
     if status:
-        detail = f"{status}" + (f" ({detail})" if detail else "")
+        detail = status.rstrip(".") + (f" ({detail})" if detail else "")
     if meta.get("latest"):
-        detail += f". Latest ({meta.get('latest_day') or ''}): {meta['latest']}"
+        detail += f". Latest ({meta.get('latest_day') or ''}): {_LEAD_DATE.sub('', meta['latest'])}"
     return p["item"], detail

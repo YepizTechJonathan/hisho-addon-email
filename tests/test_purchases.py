@@ -135,3 +135,13 @@ def test_every_screen_shows_the_note(mod):
     assert card["rows"][1]["label"] == "🆕 Fragmentary Order: Prime Batch Founder Package" and card["rows"][1]["indent"]
     both = mod.with_purchases({"title": "Job search", "rows": [{"label": "Jobs to apply to"}]}, entries, NOW)
     assert both["title"] == "Job search and purchases" and len(both["rows"]) == 3
+
+
+def test_an_email_that_ends_it_moves_it_under_arrived(mod):
+    first_order(mod)
+    key = mod.bought.waiting()[0]["key"]
+    mod.bought.track([WELCOME], {}, {}, NOW, TZ, answers({"id": 1, "kind": "update", "key": key, "status": "Arrived",
+                                                          "latest": "2026-12-03: delivered"}))
+    assert mod.bought.waiting() == []
+    done = note().split("## Arrived or done")[1]
+    assert done.startswith("\n- [x] **Fragmentary Order") and "Latest (Dec 3): delivered" in done
