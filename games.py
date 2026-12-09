@@ -225,9 +225,12 @@ def candidates(kept: list[dict[str, Any]], seen: set[str]) -> list[dict[str, Any
     return out
 
 
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u034f\u00ad"), " ")   # mailers' preheader padding
+
+
 def _fence(nonce: str, i: int, m: dict[str, Any]) -> str:
     def f(v: Any, n: int) -> str:
-        return _short(v, n).replace(nonce, "")
+        return _short(str(v or "").translate(_INVISIBLE), n).replace(nonce, "")
     return (f"[{i}] from: {f(m.get('from_name') or m.get('from'), 60)} <{f(m.get('from_addr'), 80)}> | "
             f"received: {str(m.get('received') or '')[:10]} | subject: {f(m.get('subject'), 160)} | "
             f"summary: {f(m.get('summary'), 300)} | text: {f(m.get('body') or m.get('excerpt'), 1200)}")

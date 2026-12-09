@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.1
+
+- A game email's text is read without the invisible padding mailers put before it (Funcom's Dune email had
+  hundreds of zero-width characters, which used up the part Claude reads).
+
 ## 0.40.0
 
 - Game news (the owner, 12-09: Dune Awakening's "The Water Crisis Event is live!" was trashed minutes after it came

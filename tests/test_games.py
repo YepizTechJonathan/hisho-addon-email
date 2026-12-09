@@ -18,7 +18,7 @@ GMAIL = {"company": "Personal", "address": "a@gmail.com", "password": "GMAIL_APP
 DUNE = {"uid": 11, "message_id": "<11@dune>", "from_name": "Dune Awakening", "from_addr": "news@duneawakening.com",
         "subject": "The Water Crisis Event is live!", "label": "Newsletter",
         "summary": "Dune Awakening's Water Crisis in-game event is live with new rewards.",
-        "body": "The Water Crisis has begun on Arrakis. Until December 16, harvest water for exclusive rewards.",
+        "body": "\u200c " * 300 + "The Water Crisis has begun on Arrakis. Until December 16, harvest water for exclusive rewards.",
         "received": "2026-12-09T18:02:00+00:00"}
 STEAM = {"uid": 12, "message_id": "<12@steam>", "from_name": "Steam", "from_addr": "noreply@steampowered.com",
          "subject": "Resident Evil Requiem from your Steam wishlist is now on sale!", "label": "Newsletter",
