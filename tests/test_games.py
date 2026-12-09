@@ -1,0 +1,133 @@
+"""0.40.0: game news he wants to hear about. A live event, a limited-time thing in a game, a release date or an
+alpha, beta or playtest goes on Game events.md (with its dates) before the email may be trashed; the daily brief
+shows it; ticking it, or telling Hisho (track_game), puts it on the calendar and in Tasks. Sales and wishlist mail
+still go. Run with Hisho's venv at the repository's top: ~/code/hisho/.venv/bin/python -m pytest -q"""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from hisho import addons
+
+NOW = dt.datetime(2026, 12, 9, 18, 10, tzinfo=dt.timezone.utc)   # 10:10 AM Pacific
+TZ = ZoneInfo("America/Los_Angeles")
+GMAIL = {"company": "Personal", "address": "a@gmail.com", "password": "GMAIL_APP_PASSWORD", "imap_host": "imap.gmail.com"}
+DUNE = {"uid": 11, "message_id": "<11@dune>", "from_name": "Dune Awakening", "from_addr": "news@duneawakening.com",
+        "subject": "The Water Crisis Event is live!", "label": "Newsletter",
+        "summary": "Dune Awakening's Water Crisis in-game event is live with new rewards.",
+        "body": "The Water Crisis has begun on Arrakis. Until December 16, harvest water for exclusive rewards.",
+        "received": "2026-12-09T18:02:00+00:00"}
+STEAM = {"uid": 12, "message_id": "<12@steam>", "from_name": "Steam", "from_addr": "noreply@steampowered.com",
+         "subject": "Resident Evil Requiem from your Steam wishlist is now on sale!", "label": "Newsletter",
+         "summary": "Steam wishlist sale: Resident Evil Requiem.", "received": "2026-12-09T18:03:00+00:00"}
+PIZZA = {"uid": 13, "message_id": "<13@pizza>", "from_name": "Pizza Place", "from_addr": "hi@pizza.example",
+         "subject": "Two for Tuesday", "label": "Newsletter", "summary": "Two pizzas for one price.",
+         "received": "2026-12-09T18:04:00+00:00"}
+WATER = {"id": 1, "kind": "live_event", "game": "Dune Awakening", "what": "Water Crisis event", "start": "2026-12-09",
+         "end": "2026-12-16", "details": "Harvest water on Arrakis for exclusive rewards."}
+
+
+@pytest.fixture
+def mod(addon, monkeypatch, tmp_path):
+    m = addons.provider(addon)
+    monkeypatch.setenv("HISHO_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(m, "_now", lambda: NOW)
+    monkeypatch.setattr(m, "_tz", lambda: TZ)
+    return m
+
+
+def answers(*rows):
+    asked = []
+
+    def ask(prompt):
+        asked.append(prompt)
+        return "\n".join(json.dumps(r) for r in rows)
+    ask.asked = asked
+    return ask
+
+
+class Cal:
+    def __init__(self):
+        self.made = []
+
+    def create_event(self, root, data):
+        self.made.append(data)
+        return {"id": "x"}
+
+
+def note() -> str:
+    return (Path(os.environ["HISHO_ROOT"]) / "Game events.md").read_text()
+
+
+def test_a_live_event_is_kept_with_its_dates_and_sales_are_not(mod):
+    ask = answers(WATER, {"id": 2, "kind": "none"})
+    state = mod.games.track([DUNE, STEAM, PIZZA], {}, NOW, TZ, ask)
+    assert "Steam" in ask.asked[0] and "Pizza" not in ask.asked[0]   # nothing game-like: never asked about
+    assert "Until December 16" in ask.asked[0]                        # the email's own text is read, for the dates
+    text = note()
+    assert "## Coming up and live" in text
+    assert "**Dune Awakening** · Live event: Water Crisis event · Dec 9 → Dec 16" in text
+    assert "Resident Evil" not in text
+    assert set(state["seen"]) == {"<11@dune>", "<12@steam>"}
+    again = answers()
+    mod.games.track([DUNE, STEAM], state, NOW, TZ, again)
+    assert again.asked == []
+
+
+def test_a_game_email_waits_for_its_read_before_the_assistant_trashes_it(mod):
+    c = {"group": "Newsletters", "from_addr": DUNE["from_addr"], "subject": DUNE["subject"],
+         "received": DUNE["received"], "message_id": DUNE["message_id"]}
+    clean = {"cats": {"11": c}, "present": [11], "game_wait": mod.games.waiting([DUNE], {}, NOW)}
+    assert clean["game_wait"] == [11]
+    assert mod.assist_plan(GMAIL | {"assistant": True}, clean, [], NOW, []) == []
+    state = mod.games.track([DUNE], {}, NOW, TZ, answers(WATER))
+    clean["game_wait"] = mod.games.waiting([DUNE], state, NOW)
+    assert mod.assist_plan(GMAIL | {"assistant": True}, clean, [], NOW, [])[0][0] == "trash"   # read: it may go
+    late = NOW + dt.timedelta(hours=3)                                # Claude away for hours: it isn't held forever
+    assert mod.games.waiting([DUNE], {}, late) == []
+
+
+def test_the_daily_brief_shows_it_and_not_todays_note(mod):
+    mod.games.track([DUNE], {}, NOW, TZ, answers(WATER))
+    mod.save_state("home", {"status": "ok", "messages": []})
+    got = mod.morning({"home": {**GMAIL}}, None)
+    assert got["title"] == "Email" and not any("Water Crisis" in line for line in got["lines"])
+    (games,) = got["more"]
+    assert games["title"] == "🎮 Games"
+    assert games["lines"][0].startswith("- 🆕 **Dune Awakening**: Water Crisis event (live event, live now, until Dec 16)")
+    assert "Tick it in [[Game events]]" in games["lines"][-1]
+
+
+def test_ticking_it_puts_it_on_the_calendar_and_in_tasks(mod):
+    mod.games.track([DUNE], {}, NOW, TZ, answers(WATER))
+    path = Path(os.environ["HISHO_ROOT"]) / "Game events.md"
+    path.write_text(path.read_text().replace("- [ ] **Dune", "- [x] **Dune"))
+    cal, tasks = Cal(), []
+    did = mod.games.sweep(NOW, TZ, cal, lambda root, text: tasks.append(text))
+    assert [e["key"] for e in did] and cal.made[0]["title"] == "🎮 Dune Awakening: Water Crisis event"
+    assert cal.made[0]["start"] == "2026-12-09" and cal.made[0]["end"] == "2026-12-17" and cal.made[0]["all_day"]
+    assert tasks == ["Personal: 🎮 play Dune Awakening: Water Crisis event (live now, until Dec 16); see [[Game events]]"]
+    text = note()
+    assert text.index("## Tracking") < text.index("**Dune Awakening**") < text.index("## Over")
+    assert "✅ on your calendar and in Tasks" in text
+    mod.games.sweep(NOW, TZ, cal, lambda root, text: tasks.append(text))
+    assert len(cal.made) == 1 and len(tasks) == 1                     # once
+    later = NOW + dt.timedelta(days=9)                                # it ended Dec 16
+    mod.games.sweep(later, TZ, cal, lambda root, text: tasks.append(text))
+    assert note().index("## Over") < note().index("**Dune Awakening**")
+
+
+def test_telling_hisho_tracks_it(mod, monkeypatch):
+    mod.games.track([DUNE], {}, NOW, TZ, answers(WATER))
+    cal, tasks = Cal(), []
+    monkeypatch.setattr("hisho.calendars.create_event", cal.create_event)
+    monkeypatch.setattr("hisho.today.add_task", lambda root, text: tasks.append(text))
+    res = mod.tool_track_game({}, None, {"words": "track the water crisis event"})
+    assert res == {"ok": True, "message": "Dune Awakening: Water Crisis event (live now, until Dec 16) is on your "
+                                          "calendar and in Tasks."}
+    assert len(cal.made) == 1 and len(tasks) == 1
+    assert mod.tool_track_game({}, None, {"words": "water crisis"})["message"].endswith("already on your calendar and in Tasks.")
+    assert mod.tool_track_game({}, None, {"words": "elden ring"})["ok"] is False

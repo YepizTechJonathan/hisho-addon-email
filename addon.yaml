@@ -17,7 +17,7 @@ name: email
 kind: integration
 title: Email
 description: Reads your company inboxes, drafts replies and clean-ups; sends or moves to Trash only when you approve.
-version: 0.39.3
+version: 0.40.0
 you_need:
   - "A mailbox that offers IMAP and SMTP (Gmail / Google Workspace, Zoho, iCloud, Yahoo, Fastmail, your host's mail...)"
   - "An app password for it (not your normal password); Set up this mailbox says where your provider makes one"
@@ -51,6 +51,12 @@ assistant_tools:
       mailbox: "str?"          # one mailbox only: its name, company, address or domain (default: all of them)
     write: false
     shows_content: true        # the owner, 2026-11-23: Hisho reads his email in full, acts on it only with his OK
+  track_game:
+    description: "Keep track of a game event from the daily brief's Games section (Game events.md: live events, limited-time things in a game, release dates, alphas, betas, playtests from the owner's email). When the owner shows interest (\"ooh yes, let's keep track of that\"), this puts it on his calendar (all day, with reminders) and in his Tasks, and moves it under Tracking in the note."
+    params:
+      words: "str"             # the game or the event as the owner said it, e.g. "Water Crisis" or "Dune Awakening"
+      pick: "int?"             # when several fit: the number of the one the owner picked
+    write: true
 secret_rotate: "Your mail provider's app passwords page (Zoho: accounts.zoho.com > Security > App Passwords; Google: myaccount.google.com/apppasswords); one per mailbox, IMAP read + SMTP send"
 entry_schema:
   company: str                    # Acme, Globex... (the page and Today.md group by it)

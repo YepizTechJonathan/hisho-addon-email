@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.40.0
+
+- Game news (the owner, 12-09: Dune Awakening's "The Water Crisis Event is live!" was trashed minutes after it came
+  and nothing told him). Game mail can still go, but first Claude (no tools) reads each game-looking email, its text
+  included: a live event, a limited-time thing in a game, a release date, or an alpha, beta or playtest goes on
+  `Game events.md` (vault root, `games.py`) with its start and end dates. Sales, Steam wishlist discounts (he gets
+  those in the app), trailers with no date, merch and hardware ads are not kept. The assistant leaves a game-looking
+  email alone until it has been read (2 hours at most).
+- Today's Brief gets a 🎮 Games section (the morning's `more` sections, Core 2026-12-09): what's new, live, or coming
+  within a month, and what he's tracking. Not Today.md.
+- Keeping track: tick an event in Game events.md, or tell Hisho (assistant tool `track_game`): it goes on his
+  calendar (all day, reminders the day before and that morning) and in Tasks, and moves under Tracking. Events that
+  are over move under Over and are dropped after 60 days.
+- README: promotions and newsletters go as they come (since 0.21.x), not after 3 hours.
+
 ## 0.39.3
 
 - The overview card keeps to 12 rows (what Home Assistant's card takes): fewer job rows make room for purchases.

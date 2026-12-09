@@ -26,8 +26,8 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   card's To and Cc only (no Bcc, no attachments), threaded, at most `max_sends_per_hour` per mailbox (default 10).
   Zoho files SMTP mail in Sent itself; Hisho checks and puts a copy there only if it didn't. Every send is journaled.
 - **Assistant** (`assistant: true`, 0.21.0): instead of clean-up cards, Hisho acts on its own after each read and
-  then tells you. Junk, scams and fake job offers go to Trash right away, promotions and newsletters after 3 hours
-  (each one named in Today.md's "Deals and news I saw" first), notices after a day, job alerts with nothing for you
+  then tells you. Junk, scams and fake job offers go to Trash right away, promotions and newsletters as they come
+  (each one named in Emails.md's "Deals and news I saw" first), notices after a day, job alerts with nothing for you
   after a week. Receipts and payment confirmations are filed in your Purchases / Payments folders, and the older emails
   of a thread are archived so only the latest stays in the inbox. Nothing the clean-up would never offer is touched
   (people you wrote to, bills still to pay, deadlines, jobs that fit, keep_words, starred or labelled Gmail mail), and
@@ -42,6 +42,12 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   Hisho keeps, applications received) is filed in a Jobs folder (`jobs_folder`, a label in Gmail), not the archive.
   Settlement and claim emails are checked (who really sent them, where their links go, what they ask for, and the
   case's official site on the web); Today.md says next to each whether it is real or looks fake.
+- **Game news** (0.40.0): before a game email may go, Claude (no tools) reads it; a live event, something
+  limited-time in a game, a release date, or an alpha, beta or playtest goes on `Game events.md` in your vault with its
+  dates (sales, wishlist discounts, trailers and merch don't). Today's Brief gets a 🎮 Games section with what's new,
+  live or coming within a month. Tick an event in the note, or tell Hisho ("track the Water Crisis event", the
+  `track_game` tool), and it goes on your calendar (all day, with reminders) and in Tasks; it moves under Tracking,
+  and under Over once it ends.
 - **Clean-up**: new mail is sorted on every 5-minute read, and at 8 AM and 6 PM (when there's anything) one "Clean up" card per mailbox on the Approvals
   page: the newsletters, promotions, junk and old notices you don't need, grouped by sender with a few words on what
   each was about (the first one covers the whole inbox). It never offers a reply you owe, a customer, a bill or
