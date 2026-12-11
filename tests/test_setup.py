@@ -48,9 +48,9 @@ def web(pages):
 def test_the_manifest_offers_set_up_this_mailbox(addon):
     assert addons.validate_manifest(addon.manifest) == []
     c = addon.manifest["connect"]
-    assert c["label"] == "Set up this mailbox" and c["form"] == ["company", "address", "password"] and c["fields"] == {}
+    assert c["label"] == "Set up this mailbox" and c["form"] == ["company", "address", "password", "handling", "interests"] and c["fields"] == {}
     assert addon.manifest["entry_schema"]["password"] == "password"       # pasted = a local secret; a name still works
-    assert connect.view(addon)["connect"]["form"] == ["company", "address", "password"]
+    assert connect.view(addon)["connect"]["form"] == ["company", "address", "password", "handling", "interests"]
 
 
 def test_ispdb_first(conf):

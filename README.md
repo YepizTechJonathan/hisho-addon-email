@@ -42,12 +42,16 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   Hisho keeps, applications received) is filed in a Jobs folder (`jobs_folder`, a label in Gmail), not the archive.
   Settlement and claim emails are checked (who really sent them, where their links go, what they ask for, and the
   case's official site on the web); Today.md says next to each whether it is real or looks fake.
-- **Game news** (0.40.0): before a game email may go, Claude (no tools) reads it; a live event, something
-  limited-time in a game, a release date, or an alpha, beta or playtest goes on `Game events.md` in your vault with its
-  dates (sales, wishlist discounts, trailers and merch don't). Today's Brief gets a 🎮 Games section with what's new,
-  live or coming within a month. Tick an event in the note, or tell Hisho ("track the Water Crisis event", the
-  `track_game` tool), and it goes on your calendar (all day, with reminders) and in Tasks; it moves under Tracking,
-  and under Over once it ends.
+- **You choose how much Hisho does** (0.41.0, asked when you set up a mailbox): `handling` **tell** (only read and
+  tell you, never move or delete anything), **ask** (the Clean up card below, the default) or **act** (the
+  Assistant above).
+- **Worth knowing** (0.40.0 games, 0.41.0 any interest): name what you want to hear about in `interests` (video games
+  you play, concerts near you, Comic-Con...). Before a newsletter may go, Claude (no tools) reads it; an event, a
+  release, a beta or playtest, or something limited-time about one of them goes on `Worth knowing.md` in your vault
+  with its dates (ads with no date don't). Today's Brief gets a 📌 Worth knowing section with what's new, live or
+  coming within a month. Tick one in the note, or tell Hisho ("track the Water Crisis event", the `track_event`
+  tool), and it goes on your calendar (all day, with reminders) and in Tasks; it moves under Tracking, and under
+  Over once it ends.
 - **Clean-up**: new mail is sorted on every 5-minute read, and at 8 AM and 6 PM (when there's anything) one "Clean up" card per mailbox on the Approvals
   page: the newsletters, promotions, junk and old notices you don't need, grouped by sender with a few words on what
   each was about (the first one covers the whole inbox). It never offers a reply you owe, a customer, a bill or
@@ -126,6 +130,8 @@ mailbox shows "waiting for app password": no error and no alert.
   - `max_sends_per_hour` (int, optional)
   - `own_addresses` (str, optional)
   - `trash_folder` (str, optional)
+  - `handling` (list(tell|ask|act), optional)
+  - `interests` (str, optional)
   - `assistant` (bool, optional)
   - `purchases_folder` (str, optional)
   - `payments_folder` (str, optional)

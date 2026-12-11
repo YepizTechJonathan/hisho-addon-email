@@ -962,8 +962,18 @@ BILL_NAMES = ("bills", "bill", "utilities")
 DID_DAYS = 3              # what the assistant did, kept for the brief and the page
 
 
+HANDLING = ("tell", "ask", "act")   # 0.41.0: what Hisho does with mail the owner doesn't need, the owner's choice
+
+
+def handling(entry: dict[str, Any]) -> str:
+    """tell = only read and tell him, never move anything; ask = a clean-up card twice a day (the default); act = the
+    assistant moves it itself and says what it did (``assistant: true``, 0.21.0, is the same as act)."""
+    h = str(entry.get("handling") or "").strip().lower()
+    return h if h in HANDLING else ("act" if entry.get("assistant") else "ask")
+
+
 def assistant_on(entry: dict[str, Any]) -> bool:
-    return bool(entry.get("assistant"))
+    return handling(entry) == "act"
 
 
 def file_folder(entry: dict[str, Any], group: str, found: list[str]) -> str:
@@ -2497,7 +2507,7 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
     for m in [m for m in kept if _wants_note(m, now, entry) and (m.get("body") or m.get("excerpt"))][:DRAFTS_PER_POLL]:
         m["note"] = read_note(name, entry, m, now, ask)
     if not junk:   # 0.40.0: while the email's text is still here, and before the assistant may trash it
-        track_games(state, kept, now, ask)
+        track_games(entry, state, kept, now, ask)
     if reviewing:
         review = pin_labelled(review, kept, now)
         if backlog:
@@ -2528,7 +2538,8 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
     if scanning:
         try:
             if assistant_on(entry):   # 0.21.0: it acts itself, no card
-                clean["game_wait"] = [] if junk else games.waiting(kept, state.get("games") or {}, now)
+                clean["game_wait"] = [] if junk else games.waiting(kept, state.get("games") or {}, now,
+                                                                   games.interest_list(entry))
                 found = load_state(name.split("--")[0]).get("folders_found") or []
                 seen = (state.get("review") or {}).get("seen") or {}
                 waiting = {m["uid"] for m in kept if (seen.get(str(m["uid"])) or {"needs": True}).get("needs")}
@@ -2540,7 +2551,8 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
                     check_claims(kept, now)
                 clean["cards"] = {}   # its old clean-up cards leave the Approvals list (withdrawn)
                 kept = [m for m in kept if m["uid"] not in gone]
-            elif _cleanup_due(clean, now):
+            elif _cleanup_due(clean, now) and (handling(entry) == "ask" or clean.get("force")):
+                # tell: no card of its own; one only when he presses Clean up now
                 clean = make_cleanup_card(name, entry, clean, kept, validity, now, junk=junk, waiting=waiting_cards())
         except Exception as exc:  # noqa: BLE001 -- tried again at the next poll
             clean["error"] = str(exc)[:200]
@@ -2705,7 +2717,7 @@ def poll_view(sname: str, entry: dict[str, Any], conn: Any, now: dt.datetime, in
     in_inbox = {c.get("message_id") for u, c in ((inbox.get("cleanup") or {}).get("cats") or {}).items()
                 if int(u) in set((inbox.get("cleanup") or {}).get("present") or []) and c.get("message_id")}
     in_inbox |= {m.get("message_id") for m in inbox.get("messages") or [] if m.get("message_id")}
-    if clean.get("validity"):
+    if clean.get("validity") and (handling(entry) == "ask" or clean.get("force")):
         clean = make_cleanup_card(sname, entry, clean, [], str(clean["validity"]), now,
                                   waiting=waiting_cards(), skip_ids=in_inbox)
     st.update(cleanup=clean, uidvalidity=clean.get("validity"), status="ok", error="",
@@ -3490,14 +3502,15 @@ def track_purchases(entry: dict[str, Any], state: dict[str, Any], cats: dict[str
 _GAMES_LOCK = threading.Lock()    # every mailbox's poll writes Game events.md
 
 
-def track_games(state: dict[str, Any], kept: list[dict[str, Any]], now: dt.datetime,
+def track_games(entry: dict[str, Any], state: dict[str, Any], kept: list[dict[str, Any]], now: dt.datetime,
                 ask: Callable[[str], str] | None = None) -> None:
     """Game news (live events, limited-time things in a game, release dates, alphas, betas, playtests) onto
     Game events.md before the email may go; then the lines he ticked go on his calendar and in Tasks. Never raises:
     what failed is read again at the next poll."""
     try:
         with _GAMES_LOCK:
-            state["games"] = games.track(kept, state.get("games") or {}, now, _tz(), ask or _claude)
+            state["games"] = games.track(kept, state.get("games") or {}, now, _tz(), ask or _claude,
+                                         interests=games.interest_list(entry))
             games.sweep(now, _tz())
         state.pop("games_error", None)
     except Exception as exc:  # noqa: BLE001
@@ -3672,7 +3685,8 @@ def morning(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
         if len(need) > 8:
             lines.append(f"    - …and {len(need) - 8} more on the dashboard (Add-ons > Email).")
         if junk:
-            lines.append(f"    - {junk} junk in Spam: offered on the clean-up card, not listed")
+            lines.append(f"    - {junk} junk in Spam" + (", not listed" if handling(entry) == "tell"
+                                                               else ": offered on the clean-up card, not listed"))
         unverified = sum(1 for m in every if (m.get("note") or {}).get("verified") is False and m["received"] >= recent)
         if unverified:
             lines.append(f"    - ⚠ {unverified} email{'s that look' if unverified != 1 else ' that looks'} like you but aren't "
@@ -3695,7 +3709,7 @@ def morning(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         played = [f"- Couldn't read {games.NOTE}: {str(exc)[:120]}"]
     if played:
-        out["more"] = [{"title": "🎮 Games", "lines": played}]
+        out["more"] = [{"title": "📌 Worth knowing", "lines": played}]
     return out
 
 
@@ -4601,12 +4615,12 @@ def _where_filed(f: dict[str, Any]) -> str:
     return "the archive (All Mail)" if f.get("folder") == "[Gmail]/All Mail" else _clean(f.get("folder"), 60)
 
 
-def tool_track_game(entries: dict[str, dict[str, Any]], ctx: Any, args: dict[str, Any]) -> dict[str, Any]:
+def tool_track_event(entries: dict[str, dict[str, Any]], ctx: Any, args: dict[str, Any]) -> dict[str, Any]:
     """0.40.0, the owner: "if i show interest ... you put it in my calendar and in my to do's". One event from
     Game events.md (what the daily brief listed) goes on his calendar and in Tasks."""
     found = games.find(str(args.get("words") or ""))
     if not found:
-        return {"ok": False, "error": f"No game event like that in {games.NOTE} (the daily brief's Games section)."}
+        return {"ok": False, "error": f"No game event like that in {games.NOTE} (the daily brief's Worth knowing section)."}
     if len(found) > 1 and args.get("pick"):
         try:
             found = [found[int(args["pick"]) - 1]]

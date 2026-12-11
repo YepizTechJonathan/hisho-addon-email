@@ -17,7 +17,7 @@ name: email
 kind: integration
 title: Email
 description: Reads your company inboxes, drafts replies and clean-ups; sends or moves to Trash only when you approve.
-version: 0.40.1
+version: 0.41.0
 you_need:
   - "A mailbox that offers IMAP and SMTP (Gmail / Google Workspace, Zoho, iCloud, Yahoo, Fastmail, your host's mail...)"
   - "An app password for it (not your normal password); Set up this mailbox says where your provider makes one"
@@ -51,10 +51,10 @@ assistant_tools:
       mailbox: "str?"          # one mailbox only: its name, company, address or domain (default: all of them)
     write: false
     shows_content: true        # the owner, 2026-11-23: Hisho reads his email in full, acts on it only with his OK
-  track_game:
-    description: "Keep track of a game event from the daily brief's Games section (Game events.md: live events, limited-time things in a game, release dates, alphas, betas, playtests from the owner's email). When the owner shows interest (\"ooh yes, let's keep track of that\"), this puts it on his calendar (all day, with reminders) and in his Tasks, and moves it under Tracking in the note."
+  track_event:
+    description: "Keep track of something from the daily brief's Worth knowing section (Worth knowing.md: events, releases, betas and limited-time things from the owner's email about his interests, e.g. a game's live event or a concert). When the owner shows interest (\"ooh yes, let's keep track of that\"), this puts it on his calendar (all day, with reminders) and in his Tasks, and moves it under Tracking in the note."
     params:
-      words: "str"             # the game or the event as the owner said it, e.g. "Water Crisis" or "Dune Awakening"
+      words: "str"             # the game, show or event as the owner said it, e.g. "Water Crisis" or "Dune Awakening"
       pick: "int?"             # when several fit: the number of the one the owner picked
     write: true
 secret_rotate: "Your mail provider's app passwords page (Zoho: accounts.zoho.com > Security > App Passwords; Google: myaccount.google.com/apppasswords); one per mailbox, IMAP read + SMTP send"
@@ -84,6 +84,8 @@ entry_schema:
   max_sends_per_hour: "int?"      # rate guard per mailbox (default 10)
   own_addresses: "str?"           # your other addresses (comma-separated): never drafted a reply (this mailbox's own is included)
   trash_folder: "str?"            # where an approved clean-up moves mail (default Trash; Zoho empties it after ~30 days)
+  handling: "list(tell|ask|act)?"   # mail you don't need: tell = only tell you, never move or delete anything; ask = a clean-up card to approve (default); act = Hisho moves it itself and says what it did
+  interests: "str?"                # comma-separated things you want to hear about (e.g. video games I play, concerts near Temecula); their events, releases and limited-time offers go in the daily brief with their dates; empty = off
   assistant: "bool?"              # true = no clean-up cards: after each read Hisho removes junk, scams, fake job offers, promotions (noted in Today.md first) and old notices, files receipts and payments, and archives a thread's older emails; every move is in Today.md and System/History/Email YYYY-MM.md (default false)
   purchases_folder: "str?"        # where the assistant files receipts (default: your Purchases / Purchased / Receipts folder, else a new Purchases)
   payments_folder: "str?"         # where it files payment confirmations (default: your Payments folder, else a new Payments)
@@ -94,7 +96,7 @@ entry_schema:
 connect:
   label: Set up this mailbox
   say: "Type the company, the mailbox address and an app password for it. Hisho looks up the mail servers from the address, signs in once to check, and keeps the password as a secret on this machine. For anything unusual, use + add below with the full form."
-  form: [company, address, password]
+  form: [company, address, password, handling, interests]
   fields: {}
 entry_form:
   company: "Company"
@@ -105,6 +107,8 @@ entry_form:
   folder: "Folder (default INBOX)"
   folders: "Other folders to read (default all)"
   keep_words: "Never clean up emails about (comma-separated)"
+  handling: "Mail you don't need: tell / ask / act"
+  interests: "Things you want to hear about (comma-separated)"
   alerts: "Phone alerts for pressing emails (true/false)"
   gov_contractor: "Sells to the government; address public on SAM.gov (true/false)"
   personal: "Personal mailbox (true/false)"
@@ -185,3 +189,7 @@ help:
     say: "Where approved clean-ups move mail. Empty means Trash. Nothing is ever deleted for good."
   note:
     say: "Anything that helps you remember this mailbox."
+  handling:
+    say: "What Hisho does with mail you don't need (newsletters, promotions, junk, old notices). tell: Hisho only reads and tells you; nothing is ever moved or deleted. ask (the default): twice a day a Clean up card lists it, and it moves to Trash only when you approve. act: Hisho moves it itself and tells you what it did; nothing is deleted for good. Either way, mail from people you wrote to, bills, deadlines and anything that needs you is never touched."
+  interests:
+    say: "Optional. Things you want to hear about, separated by commas, like: video games I play, concerts near San Diego, Comic-Con. Before any newsletter is cleaned up, Hisho checks it for these: an event, a release, a beta or a limited-time offer goes in your daily brief with its dates, and you can say \"track it\" to put it on your calendar and in Tasks. Empty means off."

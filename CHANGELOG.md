@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.41.0
+
+- Every user chooses (the owner, 12-11: "all this needs to be recreatable with the other users"). Mailbox setup now
+  asks two things:
+  - `handling`: what Hisho does with mail you don't need. **tell** = only reads and tells you, never moves or
+    deletes anything; **ask** (the default) = the twice-daily Clean up card; **act** = the assistant (same as
+    `assistant: true`). In tell mode a card is made only when you press Clean up now.
+  - `interests`: things you want to hear about. The game reader of 0.40 now watches for any of them (concerts,
+    shows, conventions, a product you follow...); empty = off. With only games named, only game-like mail is read.
+- `Game events.md` is now `Worth knowing.md` (moved on first use), Today's Brief section "📌 Worth knowing", and the
+  assistant tool is `track_event` (was `track_game`). New kinds: event (something to attend or watch) and
+  limited_time (a presale, a sign-up that closes).
+
 ## 0.40.1
 
 - A game email's text is read without the invisible padding mailers put before it (Funcom's Dune email had
