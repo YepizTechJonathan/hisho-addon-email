@@ -74,7 +74,10 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
 - **Today.md** gets an Email section: per company, the last 24 hours by label and every email still waiting on you
   (with how long it has waited); Needs you gets one quiet line per mailbox ("3 emails waiting on you"), which Home
   Assistant shows too. Your phone hears only about what is **pressing** (a client problem, a deadline within 48
-  hours, a payment or legal notice); `alerts: false` keeps a mailbox to the page and Today.md.
+  hours, a payment or legal notice); `alerts: false` keeps a mailbox to the page and Today.md. Before and while one
+  is shown, Hisho checks the mail (0.42.0): it goes when the review found it doesn't need you, when a later email
+  from the same company settles the same order, case or invoice (delivered, paid, resolved, cancelled), or when a
+  deadline's moment has passed. Shipping and delivery notices are never deadlines.
 - **Personal mailboxes** (`personal`, on for company Personal) are sorted for a person, with no reply drafts unless
   `drafts: true`, and put a **job search** first: recruiters, interview requests, application updates and job alerts
   lead Today.md and the page, are never cleaned up, a likely job scam is flagged, and only someone waiting on your

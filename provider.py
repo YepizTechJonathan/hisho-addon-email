@@ -1748,9 +1748,11 @@ for; Junk = spam, phishing, cold sales.
 Pressing only if the owner can and should act on it now: a client reporting a problem with their service ("client
 problem"), something the owner must do within 48 hours of now: pay, file, renew, answer, attend an appointment they
 booked ("deadline 48h"; never a sale ending, a "last chance", a webinar, a community or members' call or event
-reminder from a mailing list: those are Newsletter), an overdue bill, failed payment or collections
-("payment notice"), or a court, government or lawyer's notice ("legal notice"). Marketing, receipts, newsletters
-and junk are never pressing, even if they say "urgent".
+reminder from a mailing list: those are Newsletter; never a shipping or delivery notice: order shipped, "on its
+way", out for delivery, delivered, tracking, an expected delivery date, which are Newsletter: an expected delivery
+date is not a deadline), an overdue bill, failed payment or collections ("payment notice"), or a court, government or
+lawyer's notice ("legal notice"). Marketing, receipts, newsletters, shipping notices and junk are never pressing,
+even if they say "urgent".
 
 {messages}"""
 
@@ -1819,13 +1821,16 @@ Other labels: Needs reply = a person they know (family, a friend, someone they d
 (automated mail is never Needs reply: verification or sign-in codes, password resets and notices are Newsletter);
 Bill or invoice = a bill, statement, payment due or receipt (for a receipt, a payout or anything already paid, the
 summary ends with "no action needed"); Deadline = something with a date: an appointment, a reservation, a renewal,
-a delivery to be home for, a form or payment due; Newsletter = bulk mail, promotions, shop and account updates,
+a form or payment due; Newsletter = bulk mail, promotions, shop and account updates,
 codes and routine notices; Junk = spam, phishing, scams, cold sales.
 A webinar, a community or members' call, an event or "last chance" reminder from a mailing list is Newsletter, not
 Deadline, unless they booked it themselves.
+Shipping and delivery notices (order shipped, "on its way", out for delivery, delivered, a tracking update, an
+expected or estimated delivery date) are Newsletter and never pressing: an expected delivery date is not a deadline.
+Only a delivery that needs them (a signature, a pickup by a date, a failed delivery to rearrange) can be Deadline.
 Pressing only if they can and should act on it now: a recruiter, hiring manager or employer is waiting on their answer
 (an interview request or time to confirm, a question about an application; never a job alert or listing, never a
-scam) ("job reply"), something due within 48 hours of now ("deadline 48h"), an overdue
+scam) ("job reply"), something they must do within 48 hours of now ("deadline 48h"; never a delivery date), an overdue
 bill, failed payment or collections ("payment notice"), a sign-in, password change or account lock they may not have
 made ("security notice"; a code they asked for is not), or a court or government notice ("legal notice"). Promotions,
 receipts, newsletters and junk are never pressing, even if they say "urgent".
@@ -1945,6 +1950,13 @@ def classify(company: str, messages: list[dict[str, Any]], now: dt.datetime,
             v["label"] = "Newsletter" if automated else "Needs reply"
         if v.get("pressing") == "legal notice" and free_mail(m):   # no court or agency writes from a free address
             v["pressing"] = ""
+        if v.get("pressing") == "deadline 48h" and shipping_notice(f"{m.get('subject') or ''} {v.get('summary') or ''}"):
+            v["pressing"] = ""   # 0.42.0: an expected delivery date is not a deadline (Corsair's "on its way", 12-14)
+            if v["label"] == "Deadline":
+                v["label"] = "Newsletter"
+        refs = matter_refs(m.get("subject"), m.get("body"), v.get("summary"))
+        if refs:
+            v["refs"] = refs   # the order, case or tracking numbers it is about (the body is not kept)
     return {messages[i - 1]["uid"]: v for i, v in got.items()}
 
 
@@ -2268,15 +2280,25 @@ def open_items(name: str, entry: dict[str, Any], st: dict[str, Any] | None = Non
     threads = list(review.get("reply_threads") or []) + list((st.get("sent") or {}).get("threads") or [])
     out = [v for k, v in seen.items()
            if v.get("needs") and int(k) in present and k not in done and not _replied(v, refs, threads)]
-    # a thread or a run of the same notice (three reminders of one request) is one item: the newest, with the rest
-    threads_of: dict[tuple[str, str], dict[str, Any]] = {}
+    if out:   # 0.42.0: one a later email settled (delivered, paid, resolved...) isn't his any more
+        mail = list(inbox) + list(seen.values())
+        out = [v for v in out if not settled_by(v, mail)]
+    # a thread, a run of the same notice (three reminders of one request) or one matter (an order's "on its way" and
+    # "out for delivery", a case's emails: the same order/case/tracking number from one company) is one item: the
+    # newest, with the rest
+    refs_by_uid = {str(m["uid"]): set(m.get("refs") or []) for m in inbox}
+    groups: list[tuple[tuple[str, str], set[str], set[str], dict[str, Any]]] = []
     for v in sorted(out, key=lambda v: str(v.get("received") or ""), reverse=True):
         key = (str(v.get("from_addr") or "").lower(), norm_subject(v.get("subject")))
-        if key in threads_of:
-            threads_of[key]["also"].append(str(v["uid"]))
+        org, mine = sender_org(v.get("from_addr")), _refs_of(v) | refs_by_uid.get(str(v.get("uid")), set())
+        for gkey, gorg, grefs, g in groups:
+            if gkey == key or (org & gorg and mine & grefs):
+                g["also"].append(str(v["uid"]))
+                grefs |= mine
+                break
         else:
-            threads_of[key] = {**v, "also": []}
-    out = list(threads_of.values())
+            groups.append((key, org, set(mine), {**v, "also": []}))
+    out = [g for _k, _o, _r, g in groups]
     return sorted(sorted(out, key=lambda v: str(v.get("received") or ""), reverse=True),
                   key=lambda v: (not v.get("pressing"), not v.get("by"), str(v.get("by") or "")))
 
@@ -3114,12 +3136,131 @@ def _summary(m: dict[str, Any], entry: dict[str, Any]) -> str:
     return s
 
 
-def _pressing(entry: dict[str, Any], state: dict[str, Any], now: dt.datetime) -> list[dict[str, Any]]:
+# ── is it still open? (0.42.0, the owner 12-17: a Corsair "on its way" email stayed a Needs you item for days after
+# Corsair said it was delivered; Hisho checks the mail before handing it to him) ───────────────────────────────
+
+_SHIPPING = re.compile(r"\b(ship(ped|ping|s|ment)?|on (its|the) way|out for delivery|delivered|deliver(y|ies)|"
+                       r"tracking|track (your|it)|in transit|arriv(e|es|ing))\b", re.I)
+#: a delivery that does need him: these keep a shipping email pressing
+_DELIVERY_ACTION = re.compile(r"signature|sign for|pick ?up|failed|missed|unable to deliver|attempt|reschedul|held at|"
+                              r"customs|duties|action required|address (issue|problem|needed)", re.I)
+_SETTLES = re.compile(r"\b(has been delivered|was delivered|delivered|it'?s here|payment (was |has been )?(received|"
+                      r"confirmed|successful|processed)|received your payment|thanks? (you )?for your payment|paid|"
+                      r"resolved|closed|cancell?ed|refund(ed| issued| processed)|confirmed)\b", re.I)
+_UNSETTLED = re.compile(r"not (been )?delivered|undeliver|delivery (attempt|exception|failed)|failed|declined|"
+                        r"past due|overdue|unable|unpaid|not (yet )?(paid|received|confirmed)|reopened", re.I)
+_REF = re.compile(r"(?:order|case|request|ticket|tracking|invoice|inv|confirmation|reference|ref|rma|claim|shipment|"
+                  r"booking|reservation)\s*(?:no\.?|number|num|id)?\s*[#:]?\s*#?\s*([A-Z0-9][A-Z0-9-]{4,})", re.I)
+_NUM = re.compile(r"#\s*([A-Z0-9][A-Z0-9-]{4,})|\b(\d{8,})\b")
+#: parts of a sender's domain that don't say who it is (store.corsair.com and corsair.zendesk.com are both Corsair)
+_DOMAIN_NOISE = {"mail", "email", "e", "em", "mg", "m", "t", "info", "news", "newsletter", "store", "shop", "orders",
+                 "order", "support", "help", "helpdesk", "notify", "notification", "notifications", "noreply",
+                 "no-reply", "reply", "service", "services", "billing", "accounts", "account", "my", "www", "us",
+                 "messages", "promo", "promotions", "marketing", "zendesk", "freshdesk", "helpscout", "intercom",
+                 "sendgrid", "mailchimp", "mcsv", "amazonses", "hubspot", "salesforce", "co", "com", "org", "net"}
+
+
+def shipping_notice(text: str) -> bool:
+    """An order shipped / on its way / out for delivery / delivered / tracking email that asks nothing of him."""
+    return bool(_SHIPPING.search(text or "")) and not _DELIVERY_ACTION.search(text or "")
+
+
+def matter_refs(*texts: Any) -> list[str]:
+    """The order, case, ticket, tracking or invoice numbers in ``texts`` (subject, body, summary), as plain upper-case
+    tokens with a digit in them: what lets "is on its way" and "has been delivered" count as one matter."""
+    out: list[str] = []
+    for t in texts:
+        t = str(t or "")[:20000]
+        for m in list(_REF.finditer(t)) + list(_NUM.finditer(t)):
+            ref = next(g for g in m.groups() if g).upper().replace("-", "")
+            if len(ref) >= 5 and any(c.isdigit() for c in ref) and ref not in out:
+                out.append(ref)
+    return out[:12]
+
+
+def sender_org(addr: Any) -> set[str]:
+    """Who a sender is, from its domain without the parts every company shares (mail., store., zendesk.com)."""
+    domain = str(addr or "").rpartition("@")[2].lower()
+    parts = [p for p in domain.split(".")[:-1] if p]
+    return {p for p in parts if p not in _DOMAIN_NOISE and len(p) > 1} or set(parts[-1:])   # shop.com is "shop"
+
+
+def _refs_of(m: dict[str, Any]) -> set[str]:
+    return set(m.get("refs") or []) | set(matter_refs(m.get("subject"), m.get("summary"), m.get("what")))
+
+
+def settled_by(m: dict[str, Any], later: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The later email (``later``: any of the mailbox's mail, its folders' and the review's) from the same company
+    about the same matter (a shared order/case/tracking/invoice number, or the same subject) that settles it:
+    delivered, paid, payment received, confirmed, resolved, cancelled. None when nothing has."""
+    org, refs, subj = sender_org(m.get("from_addr")), _refs_of(m), norm_subject(m.get("subject"))
+    if not org:
+        return None
+    for o in later:
+        if str(o.get("received") or "") <= str(m.get("received") or "") or o.get("message_id") and \
+                o.get("message_id") == m.get("message_id"):
+            continue
+        if not org & sender_org(o.get("from_addr")):
+            continue
+        if not (refs & _refs_of(o) or (subj and norm_subject(o.get("subject")) == subj)):
+            continue
+        text = f"{o.get('subject') or ''} {o.get('summary') or ''} {o.get('what') or ''}"
+        if _SETTLES.search(text) and not _UNSETTLED.search(text):
+            return o
+    return None
+
+
+def mailbox_mail(name: str, entry: dict[str, Any], st: dict[str, Any] | None = None
+                 ) -> tuple[list[dict[str, Any]], dict[str, bool]]:
+    """Every email the mailbox knows of (the inbox's, every folder's, the review's), and the review's verdicts by
+    Message-ID ({message_id: needs}): what a pressing email is checked against before it reaches him."""
+    mail: list[dict[str, Any]] = []
+    verdicts: dict[str, bool] = {}
+    for sname, _folder in streams(name, entry):
+        sst = (st if st is not None and sname == name else None) or load_state(sname)
+        mail += list(sst.get("messages") or [])
+        for v in ((sst.get("review") or {}).get("seen") or {}).values():
+            mail.append(v)
+            if v.get("how") == "review" and v.get("message_id"):
+                verdicts[v["message_id"]] = bool(v.get("needs"))
+    return mail, verdicts
+
+
+def still_pressing(m: dict[str, Any], state: dict[str, Any], now: dt.datetime, mail: list[dict[str, Any]],
+                   verdicts: dict[str, bool]) -> bool:
+    """A pressing email stays an alert only while nothing says it is over: (a) the review (which reads it whole)
+    judged it doesn't need him, (b) a later email from the same company settles the same matter, (c) a deadline's
+    moment has passed (its date, or 48 hours after a "deadline 48h" came)."""
+    seen = ((state.get("review") or {}).get("seen") or {}).get(str(m.get("uid"))) or {}
+    same = (state.get("review") or {}).get("validity") in (None, state.get("uidvalidity"))
+    if same and seen.get("how") == "review" and seen.get("message_id", m.get("message_id")) == m.get("message_id") \
+            and not seen.get("needs"):
+        return False
+    if verdicts.get(str(m.get("message_id") or "")) is False:
+        return False
+    if settled_by(m, mail):
+        return False
+    if m.get("pressing") == "deadline 48h":
+        by = seen.get("by") or str((m.get("event") or {}).get("start") or "")[:10]
+        if by and by < now.astimezone(_tz()).date().isoformat():
+            return False
+        try:
+            if now - dt.datetime.fromisoformat(m["received"]) > dt.timedelta(hours=48):
+                return False
+        except (KeyError, TypeError, ValueError):
+            pass
+    return True
+
+
+def _pressing(entry: dict[str, Any], state: dict[str, Any], now: dt.datetime,
+              mail: list[dict[str, Any]] | None = None, verdicts: dict[str, bool] | None = None) -> list[dict[str, Any]]:
+    """The emails that are a Needs you item now: pressing by the labeller, recent, and still open (``still_pressing``,
+    checked again at every refresh, so one the mail has settled leaves at once)."""
     cutoff = (now - dt.timedelta(hours=ALERT_HOURS)).isoformat()
     return [m for m in state.get("messages") or []
             if m.get("pressing") and not m.get("first_look") and not m.get("answered") and not m.get("junk")
             and not m.get("scam") and not m.get("gone")
-            and m["received"] >= cutoff]
+            and m["received"] >= cutoff and still_pressing(m, state, now, mail or [], verdicts or {})]
 
 
 def was_proton(entry: dict[str, Any]) -> bool:
@@ -3162,8 +3303,10 @@ def summary(entries: dict[str, dict[str, Any]], ctx: Any) -> dict[str, Any]:
         need = [m for m in every if kind(m) in ACT_VERBS and m["received"] >= day]
         heads.append(f"{company}: {len(need)} need you (24 h)")
         alike: set[tuple[str, str]] = set()   # one push for a run of the same notice (a renewal sent three times)
+        mail, verdicts = mailbox_mail(name, entry, st)
         found = [(sname, folder, sst, m) for sname, folder in streams(name, entry)
-                 for sst in [st if sname == name else load_state(sname)] for m in _pressing(entry, sst, now)]
+                 for sst in [st if sname == name else load_state(sname)]
+                 for m in _pressing(entry, sst, now, mail, verdicts)]
         for sname, folder, sst, m in sorted(found, key=lambda x: x[3]["received"], reverse=True):
             same = (str(m.get("from_addr") or "").lower(), norm_subject(m.get("subject")))
             if same in alike:

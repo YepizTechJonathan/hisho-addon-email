@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.42.0
+
+- Hisho checks the mail before a pressing email reaches Needs you (the owner, 12-17: Corsair's "Your order 2009675115
+  is on its way" was a "deadline 48h" item for days, after Corsair said "Is Out for Delivery", "Has Been Delivered"
+  and support said the replacement was delivered). At every refresh a pressing email leaves when:
+  - the review (which reads the whole email) judged it doesn't need him, also for a copy of it in another folder
+    (same Message-ID: a Gmail label's copy);
+  - a later email from the same company (store.corsair.com and corsair.zendesk.com are both Corsair) about the same
+    matter (the same order, case, ticket, tracking or invoice number, or the same subject) settles it: delivered,
+    paid, payment received, confirmed, resolved, cancelled, refunded;
+  - a deadline's moment passed: the due date the review read, or 48 hours after a "deadline 48h" came.
+  Nothing is deleted or moved; the never-clean rules are untouched.
+- Shipping notices are never deadlines: both prompts say so (an expected delivery date is not a deadline; "a delivery
+  to be home for" is gone from the personal Deadline label), and a "deadline 48h" whose subject or summary is a
+  shipping notice is put right after the sort (one that needs a signature, a pickup or a rearranged delivery stays).
+- The order, case and tracking numbers in each email (subject, body, summary) are kept as `refs` when it is sorted.
+- Today's list: one matter is one line (an order's "on its way" and "question about your order" from the same company),
+  and what a later email settled leaves it.
+
 ## 0.41.0
 
 - Every user chooses (the owner, 12-11: "all this needs to be recreatable with the other users"). Mailbox setup now
