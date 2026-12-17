@@ -355,3 +355,11 @@ def test_reply_for_me_drafts_a_personal_job_reply_onto_approvals(mod, monkeypatc
         assert not mod.answerable({"from_addr": addr, "label": label, "pressing": kind})
     assert mod.answerable({"from_addr": "ann@shop.com", "label": "Needs reply", "pressing": "deadline 48h"})
     assert mod.signature(GMAIL) == "" and mod.signature({**GMAIL, "from_name": "Alex Rivera"}) == "Alex Rivera"
+
+
+def test_no_test_leaves_a_poll_running_behind_it(mod):
+    """A due mailbox's summary() starts no poll thread in tests (conftest): one outlived its test and wrote its
+    mailbox into the next test's state (Kihon 2026-12-17)."""
+    import threading
+    mod.summary({"home": {**GMAIL}}, type("C", (), {"secret": lambda s, n: "pw"})())
+    assert not [t for t in threading.enumerate() if t.name.startswith("email-")]
