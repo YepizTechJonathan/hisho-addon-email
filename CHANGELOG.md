@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.1
+
+- A job site's notices about the site or his profile are newsletters, not job mail (the owner, 12-17: "a lot of
+  LinkedIn emails saved but they are not job offers"): who viewed your profile, "X hired near you", salary insights,
+  posts, people you may know, premium offers. They were labelled Job search and filed in Jobs; now they go like any
+  newsletter. The sort prompt says so, and `job_site_notice` checks the subject after Claude (labels and clean-up
+  groups), also for mail labelled before. A "new messages" notice is still job mail: a recruiter may be waiting.
+
 ## 0.42.0
 
 - Hisho checks the mail before a pressing email reaches Needs you (the owner, 12-17: Corsair's "Your order 2009675115

@@ -393,3 +393,21 @@ def test_the_add_on_checks_job_hunts_postings_once_each_morning(mod):
     assert ran == [Path(os.environ["HISHO_ROOT"])] * 2
     assert mod.recheck_jobs({"biz": {**GMAIL, "company": "Acme", "personal": False}}, at + dt.timedelta(days=2), tz,
                             run=ran.append) is False                       # no personal mailbox: no job list
+
+
+def test_a_job_sites_notice_about_his_profile_is_no_job(addon):
+    """0.42.1, the owner 12-17: LinkedIn's profile views, "hired near you" and salary insights were filed in Jobs."""
+    from hisho import addons as _a
+    mod = _a.provider(addon)
+    for subject in ("Protective Security Officer viewed your profile", "5 people viewed your profile",
+                    "Server Specialist: The Doe Run Company hired near you",
+                    "Server Specialist insights: $110K/yr+ salary at 12 job openings",
+                    "Mohamed Gad recently posted", "👤 Someone at US Army you may know"):
+        assert mod.job_site_notice(subject), subject
+    for subject in ("You have 2 new messages", "Your application was viewed by Acme", "Interview invitation",
+                    "Flight Software Engineer at Acme and 9 more jobs", "Jane wants to connect"):
+        assert not mod.job_site_notice(subject), subject
+    got = mod.classify("Personal", [{"uid": 1, "subject": "5 people viewed your profile", "from_addr": "x@linkedin.com",
+                                     "received": "2026-12-17T10:00:00+00:00"}],
+                       mod._now(), lambda p: '{"id": 1, "label": "Job search", "summary": "Profile views"}', personal=True)
+    assert got[1]["label"] == "Newsletter"

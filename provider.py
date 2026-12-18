@@ -71,6 +71,19 @@ JOB = "Job search"   # a personal mailbox's job hunt: first in Today.md and on t
 #: mail sorted before 0.12.4 that looks job-related (sender or subject) is sorted again once, so the hunt shows at once
 _JOBBY = re.compile(r"\b(jobs?|careers?|recruit\w*|hiring|interview\w*|applica\w*|position|resume|talent|candidate|"
                     r"linkedin|indeed|ziprecruiter|monster|handshake|glassdoor|usajobs|dice)\b", re.I)
+#: 0.42.1 (the owner, 12-17: "a lot of LinkedIn emails saved but they are not job offers"): a job site's notices about
+#: the site or his profile, filed in Jobs as job mail; they are newsletters
+_JOB_NOTICE = re.compile(r"(viewed your profile|people viewed|appeared in \d+ searches|search appearances|hired near you|"
+                         r"\binsights:|salary at \d+ job|"
+                         r"you may know|recently posted|just posted|posted something|solved (zip|queens|tango|pinpoint)|"
+                         r"try premium|premium (free|for free)|your network|congratulate|work anniversary|"
+                         r"endorsed you)", re.I)
+
+
+def job_site_notice(subject: Any) -> bool:
+    return bool(_JOB_NOTICE.search(str(subject or "")))
+
+
 DEFAULT_HOST, DEFAULT_PORT = "imap.zoho.com", 993   # imappro.zoho.com refused these accounts (2026-10-23)
 POLL_SECONDS = 300        # every 5 minutes
 FIRST_LOOK_DAYS = 2       # the first look reads the last 2 days, and never pushes them
@@ -724,6 +737,8 @@ def sort_for_cleanup(entry: dict[str, Any], clean: dict[str, Any], kept: list[di
                 continue
         for n, x in enumerate(batch, 1):
             got = said.get(n, {"group": "Keep", "about": ""})
+            if got["group"] == "Jobs" and job_site_notice(x.get("subject")):
+                got = {**got, "group": "Newsletters"}   # 0.42.1: a job site's notice about his profile is no job
             clean["cats"][str(x["uid"])] = {**x, **got}
     clean["day"], _h = _owner_day(now)
     clean["error"] = str(clean.get("error") or "") if str(clean.get("error") or "").startswith("sorting") else ""
@@ -1814,7 +1829,10 @@ given in another zone. Never for a sale, a webinar or members' call they didn't 
 
 The owner is looking for a job: Job search comes first. Job search = anything about work for them: a recruiter,
 hiring manager or employer writing, an interview request or scheduling, an application update, an offer, a job board's
-job alert or listing (LinkedIn, Indeed, ZipRecruiter, Monster, Handshake...), a career fair. "scam": true only for Job
+job alert or listing (LinkedIn, Indeed, ZipRecruiter, Monster, Handshake...), a career fair. NOT Job search (they are
+Newsletter): a job site's notices about the site or his profile with no job and no person in them: who viewed his
+profile, "you appeared in N searches", "X hired near you", salary insights, people you may know, posts, network
+updates, courses and premium offers (a "new messages" notice stays Job search: a recruiter may be waiting). "scam": true only for Job
 search mail that looks like a job scam: asks for money, a fee, gift cards, bank or ID details before any interview,
 pays a lot for little work, a "check to deposit", or writes from a domain that doesn't match the company it names.
 Other labels: Needs reply = a person they know (family, a friend, someone they deal with) writes and expects an answer
@@ -1950,6 +1968,8 @@ def classify(company: str, messages: list[dict[str, Any]], now: dt.datetime,
             v["label"] = "Newsletter" if automated else "Needs reply"
         if v.get("pressing") == "legal notice" and free_mail(m):   # no court or agency writes from a free address
             v["pressing"] = ""
+        if v["label"] == JOB and job_site_notice(m.get("subject")):
+            v.update(label="Newsletter", pressing="")   # 0.42.1: a job site's notice is no job (LinkedIn, 12-17)
         if v.get("pressing") == "deadline 48h" and shipping_notice(f"{m.get('subject') or ''} {v.get('summary') or ''}"):
             v["pressing"] = ""   # 0.42.0: an expected delivery date is not a deadline (Corsair's "on its way", 12-14)
             if v["label"] == "Deadline":
@@ -2498,6 +2518,9 @@ def _poll_one(name: str, entry: dict[str, Any], ctx: Any, *, now: dt.datetime | 
                     _JOBBY.search(f"{m.get('from_name') or ''} {m.get('from_addr') or ''} {m.get('subject') or ''}"):
                 m.update(label=None, tries=0)
         state["jobs_resorted"] = True
+    for m in kept:   # 0.42.1: a job site's notice labelled Job search before is a newsletter (cheap: every poll)
+        if m.get("label") == JOB and job_site_notice(m.get("subject")) and not m.get("jobs"):
+            m.update(label="Newsletter", pressing="")
     # label: oldest first, BATCH at a time
     todo = [m for m in kept if not m.get("label") and m.get("tries", 0) < TRIES][:BATCH]
     state["claude_error"] = ""
