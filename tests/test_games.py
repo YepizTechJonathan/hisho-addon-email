@@ -65,15 +65,15 @@ def note() -> str:
 
 
 def test_a_live_event_is_kept_with_its_dates_and_sales_are_not(mod):
-    ask = answers(WATER, {"id": 2, "kind": "none"})
+    ask = answers(WATER, {"id": 2, "kind": "none"}, {"id": 3, "kind": "none"})
     state = mod.games.track([DUNE, STEAM, PIZZA], {}, NOW, TZ, ask, interests=GAMES)
-    assert "Steam" in ask.asked[0] and "Pizza" not in ask.asked[0]   # nothing game-like: never asked about
+    assert "Steam" in ask.asked[0] and "Pizza" in ask.asked[0]   # 0.44.0: every bulk email, for new topics too
     assert "Until December 16" in ask.asked[0]                        # the email's own text is read, for the dates
     text = note()
     assert "## Coming up and live" in text
     assert "**Dune Awakening** · Live event: Water Crisis event · Dec 9 → Dec 16" in text
     assert "Resident Evil" not in text
-    assert set(state["seen"]) == {"<11@dune>", "<12@steam>"}
+    assert set(state["seen"]) == {"<11@dune>", "<12@steam>", "<13@pizza>"}
     again = answers()
     mod.games.track([DUNE, STEAM], state, NOW, TZ, again, interests=GAMES)
     assert again.asked == []
@@ -163,3 +163,49 @@ def test_tell_only_never_makes_a_card_or_moves_mail(mod):
     assert mod.handling({**GMAIL}) == "ask" and mod.handling({**GMAIL, "assistant": True}) == "act"
     tell = {**GMAIL, "assistant": True, "handling": "tell"}
     assert mod.handling(tell) == "tell" and not mod.assistant_on(tell)
+
+
+CONCERT = {**PIZZA, "uid": 21, "message_id": "<21@arena>", "from_name": "Pechanga Arena",
+           "subject": "Presale Friday", "summary": "Ticket presale for a December 20 concert."}
+NEW_TOPIC = {"id": 1, "kind": "limited_time", "topic": "Pechanga Arena concert", "what": "Ticket presale",
+             "start": "2026-12-12", "end": "", "details": "Presale Friday.", "new_topic": "Concerts"}
+
+
+def test_a_new_topic_is_asked_about_not_listed(mod):
+    ask = answers(NEW_TOPIC)
+    mod.games.track([CONCERT], {}, NOW, TZ, ask, interests=GAMES)
+    t = mod.games.topics()
+    assert [x["topic"] for x in t["ask"]] == ["Concerts"] and mod.games.read() == []
+    lines = mod.games.brief_lines(NOW, TZ)
+    assert lines[0].startswith("- ❓ New topic: **Concerts**, e.g. Pechanga Arena concert: Ticket presale")
+    text = note()
+    assert text.index("## New topics") < text.index("## Coming up and live")
+
+
+def test_ticking_a_topic_makes_it_his_and_its_example_shows(mod):
+    mod.games.track([CONCERT], {}, NOW, TZ, answers(NEW_TOPIC), interests=GAMES)
+    path = Path(os.environ["HISHO_ROOT"]) / "Worth knowing.md"
+    path.write_text(path.read_text().replace("- [ ] **Concerts**", "- [x] **Concerts**"))
+    mod.games.sort_topics(NOW, TZ)
+    t = mod.games.topics()
+    assert [x["topic"] for x in t["want"]] == ["Concerts"] and not t["ask"]
+    assert [e["game"] for e in mod.games.read()] == ["Pechanga Arena concert"]
+    ask = answers()
+    mod.games.track([], {}, NOW, TZ, ask, interests=GAMES)
+    later = {**CONCERT, "uid": 22, "message_id": "<22@arena>"}
+    ask = answers({"id": 1, "kind": "none"})
+    mod.games.track([later], {}, NOW, TZ, ask, interests=GAMES)
+    assert "Concerts" in ask.asked[0].split("Topics he said")[0]      # now one of his interests
+
+
+def test_a_no_or_a_week_of_silence_means_not_for_me(mod):
+    mod.games.track([CONCERT], {}, NOW, TZ, answers(NEW_TOPIC), interests=GAMES)
+    mod.games.sort_topics(NOW + dt.timedelta(days=8), TZ)
+    assert [x["topic"] for x in mod.games.topics()["no"]] == ["Concerts"]
+    ask = answers(NEW_TOPIC)
+    mod.games.track([{**CONCERT, "message_id": "<23@arena>"}], {}, NOW, TZ, ask, interests=GAMES)
+    assert "Topics he said he doesn't want: Concerts" in ask.asked[0]
+    assert not mod.games.topics()["ask"]                              # never asked again
+    res = mod.tool_interest({}, None, {"topic": "concerts", "want": True})
+    assert res["ok"] and "Concerts" in res["message"] and [x["topic"] for x in mod.games.topics()["want"]] == ["Concerts"]
+    assert mod.tool_interest({}, None, {"topic": "Fashion", "want": False})["message"] == "Got it: no more news about Fashion."

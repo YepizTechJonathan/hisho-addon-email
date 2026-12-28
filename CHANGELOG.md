@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.44.0
+
+- New topics are asked about (the owner, 12-28: "on every topic it appears it asks how do I feel about it and we sort
+  them that way and see what needs to be announced to me and what doesn't"). Time-bound news (an event, a release, a
+  presale...) about a topic that is neither one of his interests nor turned down becomes a question in the daily
+  brief, "❓ New topic: Concerts, e.g. ... Want news like this?", and a line under "New topics" in Worth knowing.md
+  (3 new questions a day at most). Yes (tick it, or tell Hisho: assistant tool `interest`) puts it under "You want
+  news about": its news shows from then on, its example too. No, or a week without an answer, puts it under "Not for
+  me": never asked or shown again. Ticking a Not for me line, or unticking a wanted one, changes it.
+- Every bulk email is read for this (before, with games as the only interest, only game-like mail was).
+
 ## 0.43.0
 
 - Reply drafts for every mailbox (the owner, 12-28: "the rule is for all emails, not just for the business emails"):

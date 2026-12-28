@@ -14,6 +14,13 @@ tools) reads each new email that may be such news before the assistant may trash
 and live" with its dates. The add-on's morning section puts the new and current ones in Today's Brief. When he wants one ("ooh yes, let's keep track of that to play it"), he ticks its line
 or tells Hisho (the ``track_event`` tool): it goes on his calendar and in Tasks, and the line moves under "Tracking".
 An event that is over moves under "Over" and is dropped after a while.
+
+0.44.0 (the owner, 12-28: "on every topic it appears it asks how do I feel about it and we sort them that way"):
+time-bound news about a topic that is neither on his list nor turned down becomes a question, "New topic: want news
+like this?", in the brief and under "New topics" in the note, with the email as its example (a few a day). Tick it
+(or tell Hisho, the ``interest`` tool) and the topic is his: it joins "You want news about" and its example goes on
+the list. Left alone for a week, or answered no, it goes under "Not for me" and is never asked again. Ticking a
+"Not for me" line, or unticking a wanted one, changes his mind.
 """
 from __future__ import annotations
 
@@ -28,6 +35,9 @@ from typing import Any, Callable
 
 NOTE = "Worth knowing.md"
 OLD_NOTE = "Game events.md"   # 0.40.x
+WANT_HEADING = "## You want news about"
+ASK_HEADING = "## New topics: want news like this? (tick = yes)"
+NO_HEADING = "## Not for me"
 UP_HEADING = "## Coming up and live"
 TRACK_HEADING = "## Tracking"
 OVER_HEADING = "## Over"
@@ -44,10 +54,6 @@ OVER_KEEP_DAYS = 60   # an Over line stays this long
 HOLD_HOURS = 2        # an email to read for news waits this long at most for its read before the assistant may trash it
 SEEN_KEEP = 3000
 BATCH = 12
-_LOOKS = re.compile(r"\b(game|gaming|gamer|play|playing|players?|playtest|beta|alpha|early access|demo|season|"
-                    r"event|live|launch\w*|release\w*|out now|coming|update|patch|expansion|dlc|wipe|raid|"
-                    r"double xp|free weekend|drops|battle ?pass|steam|xbox|playstation|ps5|nintendo|switch|"
-                    r"epic games|funcom|ubisoft|blizzard|bungie|riot|capcom|bethesda|valve)\b", re.I)
 _LINE = re.compile(r"^- \[(?P<tick>[ xX])\] (?P<body>.*?)\s*<!-- game (?P<meta>\{.*\}) -->\s*$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -134,9 +140,13 @@ def _lines(root: Path | None = None) -> list[str]:
     except OSError:
         text = "\n".join(["# Worth knowing", "", HINT, "", UP_HEADING, "", TRACK_HEADING, "", OVER_HEADING, ""])
     lines = text.splitlines()
-    for h in (UP_HEADING, TRACK_HEADING, OVER_HEADING):
+    for h in (UP_HEADING, TRACK_HEADING, OVER_HEADING, NO_HEADING):
         if h not in lines:
             lines += ["", h]
+    for h in (ASK_HEADING, WANT_HEADING):   # 0.44.0: the questions and his topics come first, above the list
+        if h not in lines:
+            at = lines.index(UP_HEADING)
+            lines[at:at] = [h, ""]
     return lines
 
 
@@ -201,6 +211,7 @@ def _over(ev: dict[str, Any], today: dt.date) -> bool:
 
 PROMPT = """You watch the owner's email for news he asked to hear about. Today is {today}.
 What he wants to hear about (his own words): {interests}
+Topics he said he doesn't want: {no}
 Already on his list (key | topic | what):
 {known}
 
@@ -212,9 +223,13 @@ For each email answer one line of JSON and nothing else:
 list's key when it is the same event as one already on the list, else empty>", "topic": "<the game, show, artist,
 product or thing it is about>", "what": "<the event or
 news, at most 10 words, e.g. Water Crisis event>", "start": "<YYYY-MM-DD it starts, or empty>", "end": "<YYYY-MM-DD
-it ends, or empty>", "details": "<what he'd want to know, at most 25 words: what's in it, rewards, how to join>"}}
+it ends, or empty>", "details": "<what he'd want to know, at most 25 words: what's in it, rewards, how to join>",
+"new_topic": "<empty, or 1 to 4 words naming the topic, e.g. Concerts or Marvel movies>"}}
 
 Keep an email only when it is about one of his interests AND names something with a date or a limited window.
+When an email names something with a date or a limited window (one of the kinds below) about a topic that is NOT one
+of his interests and NOT one he doesn't want, give the kind and fields as usual and also "new_topic": the topic, so
+he can be asked whether he wants news like this. Never a new_topic for plain sales, ads or newsletters with no date.
 live_event = a time-limited event inside a game: a seasonal or world event, a raid, a double-XP weekend, an in-game
 tournament, live now or with dates.
 in_game_promo = something limited-time to get inside a game: free items or rewards, a new season or battle pass, a
@@ -236,15 +251,11 @@ doesn't give.
 <<<END {nonce}>>>"""
 
 
-_GAMES_ONLY = re.compile(r"\b(game|games|gaming|play|playing|steam|xbox|playstation|nintendo)\b", re.I)
-
-
 def candidates(kept: list[dict[str, Any]], seen: set[str], interests: list[str] | None = None) -> list[dict[str, Any]]:
-    """New emails that may be news he wants: bulk mail, read by Claude. With only games among his interests, only
-    mail whose sender, subject or summary sounds like a game; with none, nothing."""
+    """New emails that may be news he wants, or a new topic to ask him about: all bulk mail, read by Claude (0.44.0;
+    0.40-0.43 read only game-like mail when games were his only interest); with no interests, nothing."""
     if not interests:
         return []
-    games_only = all(_GAMES_ONLY.search(i) for i in interests)
     out = []
     for m in kept:
         mid = str(m.get("message_id") or "")
@@ -252,10 +263,7 @@ def candidates(kept: list[dict[str, Any]], seen: set[str], interests: list[str] 
             continue
         if m.get("label") not in (None, "", "Newsletter") or m.get("scam"):
             continue
-        text = f"{m.get('from_name') or m.get('from') or ''} {m.get('from_addr') or ''} {m.get('subject') or ''} " \
-               f"{m.get('summary') or ''}"
-        if not games_only or _LOOKS.search(text):
-            out.append(m)
+        out.append(m)
     return out
 
 
@@ -271,12 +279,14 @@ def _fence(nonce: str, i: int, m: dict[str, Any]) -> str:
 
 
 def judge(msgs: list[dict[str, Any]], known: list[dict[str, Any]], today: dt.date,
-          ask: Callable[[str], str], interests: list[str] | None = None) -> dict[int, dict[str, str]]:
+          ask: Callable[[str], str], interests: list[str] | None = None,
+          no: list[str] | None = None) -> dict[int, dict[str, str]]:
     """{n: answer} for ``msgs`` (one Claude call, no tools); an email Claude skipped is left out."""
     nonce = secrets.token_hex(6)
     listing = "\n".join(f"{e['key']} | {e['game']} | {e['what']}" for e in known) or "(nothing yet)"
     answer = ask(PROMPT.format(today=today.isoformat(), known=listing, nonce=nonce,
                                interests="; ".join(i.replace(nonce, "") for i in interests or []) or "video games",
+                               no="; ".join(t.replace(nonce, "") for t in no or []) or "(none yet)",
                                emails="\n".join(_fence(nonce, i, m) for i, m in enumerate(msgs, 1))))
     out: dict[int, dict[str, str]] = {}
     for line in str(answer or "").splitlines():
@@ -287,7 +297,8 @@ def judge(msgs: list[dict[str, Any]], known: list[dict[str, Any]], today: dt.dat
             continue
         if 1 <= n <= len(msgs) and (row.get("kind") in KINDS or row.get("kind") == "none"):
             row.setdefault("game", row.get("topic"))
-            got = {k: _short(row.get(k), 200) for k in ("kind", "key", "game", "what", "start", "end", "details")}
+            got = {k: _short(row.get(k), 200) for k in ("kind", "key", "game", "what", "start", "end", "details",
+                                                       "new_topic")}
             for k in ("start", "end"):
                 got[k] = got[k] if _DATE.match(got[k]) else ""
             out[n] = got
@@ -301,11 +312,15 @@ def track(kept: list[dict[str, Any]], state: dict[str, Any], now: dt.datetime, t
     state = {"seen": list(state.get("seen") or [])}
     seen = set(state["seen"])
     today = now.astimezone(tz).date()
+    sort_topics(now, tz, root)
+    t = topics(root)
+    interests = [*(interests or []), *[x["topic"] for x in t["want"]]]
     todo = candidates(kept, seen, interests)
     for i in range(0, len(todo), BATCH):
         batch = todo[i:i + BATCH]
         known = [e for e in read(root) if e["section"] != "over"]
-        said = judge(batch, known, today, ask, interests)
+        t = topics(root)
+        said = judge(batch, known, today, ask, interests, [x["topic"] for x in t["no"]])
         changes: list[dict[str, Any]] = []
         for n, m in enumerate(batch, 1):
             got = said.get(n)
@@ -313,6 +328,13 @@ def track(kept: list[dict[str, Any]], state: dict[str, Any], now: dt.datetime, t
                 continue   # Claude skipped it: asked again next time
             state["seen"].append(str(m["message_id"]))
             if got["kind"] == "none" or not got.get("game") or not got.get("what"):
+                continue
+            if got.get("new_topic"):   # 0.44.0: not his topic yet: he is asked; the email is the example
+                ask_topic(got["new_topic"], {"game": got["game"], "kind": got["kind"], "what": got["what"],
+                                             "start": got["start"], "end": got["end"], "details": got["details"],
+                                             "found": str(m.get("received") or "")[:10],
+                                             "from": _short(m.get("from_name") or m.get("from_addr"), 40)},
+                          today, root)
                 continue
             same = next((e for e in known if got.get("key") and e["key"] == got["key"]), None)
             key = same["key"] if same else key_for(got["game"], got["what"])
@@ -445,7 +467,142 @@ def brief_lines(now: dt.datetime, tz: Any, root: Path | None = None) -> list[str
         if e.get("details"):
             line += f". {_short(e['details'], 160).rstrip('.')}."
         out.append(line)
+    asks = [f"- ❓ New topic: **{_short(x['topic'], 40)}**, e.g. {_short(x['example'].get('game'), 50)}: "
+            f"{_short(x['example'].get('what'), 70)}" + (f" ({when(x['example'], today)})" if when(x['example'], today) else "")
+            + ". Want news like this?" for x in topics(root)["ask"]]
+    if asks:
+        asks.append(f"- _Say yes or no to Hisho, or tick it under New topics in [[{NOTE.removesuffix('.md')}]]; "
+                    f"left alone a week means no._")
     if not out:
-        return []
-    return out + [f"- _Want one? Tick it in [[{NOTE.removesuffix('.md')}]] or tell Hisho \"track the ... "
+        return asks
+    return asks + out + [f"- _Want one? Tick it in [[{NOTE.removesuffix('.md')}]] or tell Hisho \"track the ... "
                   f"event\": it goes on your calendar and in Tasks._"]
+
+
+# ── topics: asked once, sorted by his answer (0.44.0) ─────────────────────
+
+ASK_DAYS = 7          # a question left alone this long is a no
+ASK_PER_DAY = 3       # new questions a day at most
+_TOPIC = re.compile(r"^- \[(?P<tick>[ xX])\] (?P<body>.*?)\s*<!-- topic (?P<meta>\{.*\}) -->\s*$")
+_SECTIONS = {ASK_HEADING: "ask", WANT_HEADING: "want", NO_HEADING: "no"}
+
+
+def _tmeta(line: str) -> dict[str, Any]:
+    m = _TOPIC.match(line)
+    try:
+        return json.loads(m.group("meta")) if m else {}
+    except ValueError:
+        return {}
+
+
+def _norm(topic: Any) -> str:
+    return " ".join(re.findall(r"\w+", str(topic or "").lower()))
+
+
+def topics(root: Path | None = None) -> dict[str, list[dict[str, Any]]]:
+    """{ask, want, no}: each topic line's meta plus ``ticked`` and its index in the note."""
+    out: dict[str, list[dict[str, Any]]] = {"ask": [], "want": [], "no": []}
+    if not note_path(root).exists():
+        return out
+    section = ""
+    for i, line in enumerate(_lines(root)):
+        if line.startswith("## "):
+            section = _SECTIONS.get(line.strip(), "")
+            continue
+        m, meta = _TOPIC.match(line), _tmeta(line)
+        if m and section and meta.get("topic"):
+            out[section].append({**meta, "example": meta.get("example") or {}, "ticked": m.group("tick") != " ",
+                                 "at": i})
+    return out
+
+
+def _trender(t: dict[str, Any], where: str) -> str:
+    ex = t.get("example") or {}
+    tick = "x" if where == "want" else " "
+    body = f"**{_short(t['topic'], 40)}**"
+    if where == "ask" and ex:
+        body += f" · e.g. {_short(ex.get('game'), 50)}: {_short(ex.get('what'), 70)}"
+    meta = {k: t[k] for k in ("topic", "asked", "example") if t.get(k)}
+    return f"- [{tick}] {body} <!-- topic {json.dumps(meta, ensure_ascii=False)} -->"
+
+
+def _known(topic: str, root: Path | None = None) -> str:
+    """Where a topic already is (ask / want / no), or ""."""
+    n = _norm(topic)
+    for where, items in topics(root).items():
+        if any(_norm(x["topic"]) == n for x in items):
+            return where
+    return ""
+
+
+def ask_topic(topic: str, example: dict[str, Any], today: dt.date, root: Path | None = None) -> bool:
+    """Ask him about a new topic (a few a day); False when it is known already or today's questions are used up."""
+    if not _norm(topic) or _known(topic, root):
+        return False
+    if sum(1 for x in topics(root)["ask"] if x.get("asked") == today.isoformat()) >= ASK_PER_DAY:
+        return False
+    lines = _lines(root)
+    _insert(lines, ASK_HEADING, _trender({"topic": _short(topic, 40), "asked": today.isoformat(),
+                                          "example": example}, "ask"))
+    _write(lines, root)
+    return True
+
+
+def _move(lines: list[str], i: int, t: dict[str, Any], where: str) -> list[str]:
+    out = [line for j, line in enumerate(lines) if j != i]
+    _insert(out, {"want": WANT_HEADING, "no": NO_HEADING}[where], _trender(t, where))
+    return out
+
+
+def _wanted(t: dict[str, Any], today: dt.date, root: Path | None) -> None:
+    """A topic he said yes to: its example goes on the list, unless it is over."""
+    ex = dict(t.get("example") or {})
+    if ex.get("game") and ex.get("what") and not _over(ex, today):
+        ex["key"] = key_for(ex["game"], ex["what"])
+        save([ex], root)
+
+
+def sort_topics(now: dt.datetime, tz: Any, root: Path | None = None) -> None:
+    """His ticks: a ticked question or a ticked Not for me = he wants it; an unticked wanted one = he doesn't; a
+    question left a week = no."""
+    if not note_path(root).exists():
+        return
+    today = now.astimezone(tz).date()
+    for _ in range(50):   # one change at a time: indexes move
+        t = topics(root)
+        lines = _lines(root)
+        change = None
+        for x in t["ask"]:
+            if x["ticked"]:
+                change = (x, "want")
+            elif (_date(x.get("asked")) or today) + dt.timedelta(days=ASK_DAYS) < today:
+                change = (x, "no")
+            if change:
+                break
+        change = change or next(((x, "want") for x in t["no"] if x["ticked"]), None) \
+            or next(((x, "no") for x in t["want"] if not x["ticked"]), None)
+        if not change:
+            return
+        x, where = change
+        _write(_move(lines, x["at"], x, where), root)
+        if where == "want":
+            _wanted(x, today, root)
+
+
+def answer(topic: str, want: bool, now: dt.datetime, tz: Any, root: Path | None = None) -> str:
+    """His yes or no on a topic (asked or not): where it is now."""
+    today = now.astimezone(tz).date()
+    n = _norm(topic)
+    for where, items in topics(root).items():
+        for x in items:
+            if _norm(x["topic"]) == n or (n and n in _norm(x["topic"])):
+                lines = _lines(root)
+                if where != ("want" if want else "no"):
+                    _write(_move(lines, x["at"], x, "want" if want else "no"), root)
+                    if want:
+                        _wanted(x, today, root)
+                return x["topic"]
+    lines = _lines(root)
+    _insert(lines, WANT_HEADING if want else NO_HEADING, _trender({"topic": _short(topic, 40)}, "want" if want else "no"))
+    _write(lines, root)
+    return _short(topic, 40)

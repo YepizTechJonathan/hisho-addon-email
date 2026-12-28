@@ -51,7 +51,9 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   with its dates (ads with no date don't). Today's Brief gets a 📌 Worth knowing section with what's new, live or
   coming within a month. Tick one in the note, or tell Hisho ("track the Water Crisis event", the `track_event`
   tool), and it goes on your calendar (all day, with reminders) and in Tasks; it moves under Tracking, and under
-  Over once it ends.
+  Over once it ends. A topic you haven't sorted yet is asked about (0.44.0): "❓ New topic: Concerts... want news like
+  this?" in the brief and under New topics in the note. Tick it or tell Hisho yes (the `interest` tool) and its news
+  shows from then on; no, or a week of silence, and it is never asked again.
 - **Clean-up**: new mail is sorted on every 5-minute read, and at 8 AM and 6 PM (when there's anything) one "Clean up" card per mailbox on the Approvals
   page: the newsletters, promotions, junk and old notices you don't need, grouped by sender with a few words on what
   each was about (the first one covers the whole inbox). It never offers a reply you owe, a customer, a bill or

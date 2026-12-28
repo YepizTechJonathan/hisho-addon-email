@@ -17,7 +17,7 @@ name: email
 kind: integration
 title: Email
 description: Reads your company inboxes, drafts replies and clean-ups; sends or moves to Trash only when you approve.
-version: 0.43.0
+version: 0.44.0
 you_need:
   - "A mailbox that offers IMAP and SMTP (Gmail / Google Workspace, Zoho, iCloud, Yahoo, Fastmail, your host's mail...)"
   - "An app password for it (not your normal password); Set up this mailbox says where your provider makes one"
@@ -51,6 +51,12 @@ assistant_tools:
       mailbox: "str?"          # one mailbox only: its name, company, address or domain (default: all of them)
     write: false
     shows_content: true        # the owner, 2026-11-23: Hisho reads his email in full, acts on it only with his OK
+  interest:
+    description: "The owner's yes or no on a topic for his daily brief's Worth knowing section (Worth knowing.md). The brief asks \"New topic: X, want news like this?\" when his email has time-bound news about a topic he hasn't sorted yet; when he answers (\"yes, concerts\", \"no more fashion stuff\") or names a topic he wants or doesn't, call this. Yes: news about it goes in the brief from now on (its example too). No: never asked or shown again."
+    params:
+      topic: "str"             # the topic as the brief named it or the owner said it, e.g. "Concerts"
+      want: "bool"             # true = he wants news about it, false = not for him
+    write: true
   track_event:
     description: "Keep track of something from the daily brief's Worth knowing section (Worth knowing.md: events, releases, betas and limited-time things from the owner's email about his interests, e.g. a game's live event or a concert). When the owner shows interest (\"ooh yes, let's keep track of that\"), this puts it on his calendar (all day, with reminders) and in his Tasks, and moves it under Tracking in the note."
     params:

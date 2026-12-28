@@ -4803,6 +4803,19 @@ def _where_filed(f: dict[str, Any]) -> str:
     return "the archive (All Mail)" if f.get("folder") == "[Gmail]/All Mail" else _clean(f.get("folder"), 60)
 
 
+def tool_interest(entries: dict[str, dict[str, Any]], ctx: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """0.44.0, the owner: "on every topic it appears it asks how do I feel about it and we sort them that way". His
+    yes or no on a topic, asked in the brief or not."""
+    topic = " ".join(str(args.get("topic") or "").split())[:60]
+    if not topic:
+        return {"ok": False, "error": "Which topic? (e.g. Concerts)"}
+    want = str(args.get("want")).strip().lower() in ("true", "yes", "1", "y")
+    with _GAMES_LOCK:
+        name = games.answer(topic, want, _now(), _tz())
+    return {"ok": True, "message": (f"Got it: news about {name} goes in your daily brief from now on."
+                                    if want else f"Got it: no more news about {name}.")}
+
+
 def tool_track_event(entries: dict[str, dict[str, Any]], ctx: Any, args: dict[str, Any]) -> dict[str, Any]:
     """0.40.0, the owner: "if i show interest ... you put it in my calendar and in my to do's". One event from
     Game events.md (what the daily brief listed) goes on his calendar and in Tasks."""
