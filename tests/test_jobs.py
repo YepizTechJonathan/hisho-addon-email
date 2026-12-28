@@ -402,7 +402,7 @@ def test_a_job_sites_notice_about_his_profile_is_no_job(addon):
     for subject in ("Protective Security Officer viewed your profile", "5 people viewed your profile",
                     "Server Specialist: The Doe Run Company hired near you",
                     "Server Specialist insights: $110K/yr+ salary at 12 job openings",
-                    "Mohamed Gad recently posted", "👤 Someone at US Army you may know"):
+                    "Sam Lee recently posted", "👤 Someone at US Army you may know"):
         assert mod.job_site_notice(subject), subject
     for subject in ("You have 2 new messages", "Your application was viewed by Acme", "Interview invitation",
                     "Flight Software Engineer at Acme and 9 more jobs", "Jane wants to connect"):
@@ -411,3 +411,31 @@ def test_a_job_sites_notice_about_his_profile_is_no_job(addon):
                                      "received": "2026-12-17T10:00:00+00:00"}],
                        mod._now(), lambda p: '{"id": 1, "label": "Job search", "summary": "Profile views"}', personal=True)
     assert got[1]["label"] == "Newsletter"
+
+
+def test_linkedins_network_notices_go_even_from_a_kept_sender(addon):
+    """0.42.2, the owner 12-27: LinkedIn's notices stayed a week as "job alerts", and its notification senders were on
+    the always-keep list; its job alerts and messages are still kept."""
+    from hisho import addons as _a
+    mod = _a.provider(addon)
+    clean = {"keep_senders": ["notifications-noreply@linkedin.com", "jobalerts-noreply@linkedin.com"]}
+    note = {"group": "Notifications", "from_addr": "notifications-noreply@linkedin.com",
+            "subject": "You appeared in 5 searches this week"}
+    assert not mod.job_alert(note) and mod.never_clean(note, None, clean) == ""
+    for subject in ("Alex Rivera is popular in your network", "Sam Lee and Pat Kim are open to work",
+                    "Alex, 👥 Your turn! Sam Lee solved it"):
+        assert mod.job_site_notice(subject), subject
+    alert = {"group": "Jobs", "from_addr": "jobalerts-noreply@linkedin.com", "subject": "Crowe is hiring: ML Intern"}
+    assert mod.job_alert(alert)                          # a real alert is still an alert (kept a week, jobs in Hisho)
+    kept = {"group": "Newsletters", "from_addr": "news@shop.example", "subject": "Hi"}
+    assert mod.never_clean(kept, None, {"keep_senders": ["news@shop.example"]}) != ""   # his own keeps still hold
+
+
+def test_linkedin_messages_sender_keeps_only_messages(addon):
+    from hisho import addons as _a
+    mod = _a.provider(addon)
+    clean = {"keep_senders": ["messages-noreply@linkedin.com"]}
+    news = {"group": "Newsletters", "from_addr": "messages-noreply@linkedin.com",
+            "subject": "SeaWorld San Diego reinforces rescue readiness amid marine heatwave"}
+    msg = {**news, "subject": "Jane Doe sent you a message"}
+    assert mod.never_clean(news, None, clean) == "" and mod.never_clean(msg, None, clean) != ""

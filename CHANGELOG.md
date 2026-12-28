@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.2
+
+- LinkedIn's notices go (the owner, 12-27: "a lot of the LinkedIn emails are being kept and most of them are not even
+  job related"). Two causes: its notices ("you appeared in N searches", "popular in your network", "open to work",
+  game nudges) counted as job alerts, which wait a week; and LinkedIn's notifications, updates, editors and
+  marketing senders were on the mailbox's "always keep" list from an old clean-up card. A job site's notice is now
+  never a job alert, and those four senders no longer hold mail (`UNKEEP`). Job alerts, jobs and messages senders
+  are kept as before.
+
 ## 0.42.1
 
 - A job site's notices about the site or his profile are newsletters, not job mail (the owner, 12-17: "a lot of

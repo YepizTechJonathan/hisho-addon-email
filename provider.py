@@ -77,7 +77,24 @@ _JOB_NOTICE = re.compile(r"(viewed your profile|people viewed|appeared in \d+ se
                          r"\binsights:|salary at \d+ job|"
                          r"you may know|recently posted|just posted|posted something|solved (zip|queens|tango|pinpoint)|"
                          r"try premium|premium (free|for free)|your network|congratulate|work anniversary|"
-                         r"endorsed you)", re.I)
+                         r"endorsed you|popular in your network|(is|are) open to work|your turn!|solved it|looking for a new job\?|"
+                         r"profile is getting|thanks for checking us out)", re.I)
+
+
+#: 0.42.2 (the owner, 12-27: "a lot of the LinkedIn emails are being kept and most are not even job related"): these
+#: were on the mailbox's "always keep" list (from a clean-up card, before the assistant); LinkedIn's job alerts,
+#: jobs and messages senders stay on it
+UNKEEP = ("notifications-noreply@linkedin.com", "updates-noreply@linkedin.com", "editors-noreply@linkedin.com",
+          "linkedin@em.linkedin.com")
+
+
+LINKEDIN_MESSAGES = "messages-noreply@linkedin.com"   # sends InMail, and its posts, news and profile notices too
+
+
+def linkedin_message(subject: Any) -> bool:
+    """A LinkedIn email from messages-noreply that is a person's message (kept), not its news or notices."""
+    text = str(subject or "")
+    return bool(_JOB_PERSONAL.search(text)) and not job_site_notice(text)
 
 
 def job_site_notice(subject: Any) -> bool:
@@ -758,6 +775,8 @@ def job_alert(c: dict[str, Any], m: dict[str, Any] | None = None) -> bool:
     addr = str(c.get("from_addr") or "").lower()
     if not addr or addr.startswith("messages-noreply@") or not job_bot(addr):
         return False
+    if job_site_notice(c.get("subject")):
+        return False   # 0.42.2: a notice about his profile or network is no alert: it goes like a newsletter
     domain = addr.partition("@")[2]
     if not (c.get("group") in ("Jobs", "Job alerts") or (m or {}).get("label") == JOB
             or any(domain == d or domain.endswith("." + d) for d in JOB_BOARDS)):
@@ -794,7 +813,8 @@ def never_clean(c: dict[str, Any], m: dict[str, Any] | None, clean: dict[str, An
         return "someone you wrote to"   # 0.28.0: a store's or support desk's mass mailing isn't a person writing
     if alert:
         return ""
-    if c.get("from_addr") and c["from_addr"] in set(clean.get("keep_senders") or []):
+    if c.get("from_addr") and c["from_addr"] in set(clean.get("keep_senders") or []) - set(UNKEEP) \
+            and not (c["from_addr"] == LINKEDIN_MESSAGES and not linkedin_message(c.get("subject"))):
         return "a sender you keep"
     if c.get("group") not in CLEAN_GROUPS:
         return "not clutter"
