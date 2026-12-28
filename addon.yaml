@@ -17,7 +17,7 @@ name: email
 kind: integration
 title: Email
 description: Reads your company inboxes, drafts replies and clean-ups; sends or moves to Trash only when you approve.
-version: 0.42.2
+version: 0.43.0
 you_need:
   - "A mailbox that offers IMAP and SMTP (Gmail / Google Workspace, Zoho, iCloud, Yahoo, Fastmail, your host's mail...)"
   - "An app password for it (not your normal password); Set up this mailbox says where your provider makes one"
@@ -71,7 +71,7 @@ entry_schema:
   gov_contractor: "bool?"         # the address is public on SAM.gov: the sort knows fake registries, paid SAM.gov "renewals" and trademark notices are scams, and never calls a real agency or contracting lead junk
   job_profile: "str?"             # a personal mailbox's job hunt: the vault note that says what jobs you want (default Companies/Personal/Job search.md); each job email's listings are rated against it; checked good ones go onto Job hunt.md, the one list of jobs
   personal: "bool?"               # a personal mailbox: sorted for a person (bills, appointments, deliveries, security notices, people you know), not a business (default: true when company is Personal)
-  drafts: "bool?"                 # reply drafts on the Approvals page (default: on for a business mailbox, off for a personal one)
+  drafts: "bool?"                 # reply drafts on the Approvals page, each one a phone notification (default on)
   request_form: "str?"            # a form to point customer requests at, named in their summary and drafts
   drafts_folder: "str?"           # where Ask Hisho's drafts go (default: the folder the server marks Drafts, else Drafts / [Gmail]/Drafts)
   sent_folder: "str?"             # default Sent (read to spot answered mail; a sent reply's copy is filed here)
@@ -155,7 +155,7 @@ help:
     say: "On: sorted as your own mail (bills, appointments, deliveries, sign-in and security notices, people you know) instead of a business's; pressing means due within 48 hours, a payment problem, a sign-in you may not have made, or a court or government notice. Empty means on when the company is Personal. Job search comes first: recruiters, applications, interviews and job alerts lead Today's note and the page, are never cleaned up, a likely job scam is flagged, and a push comes only when someone waits on your reply."
   drafts:
     label: Draft replies
-    say: "On: emails that need an answer get a drafted reply on the Approvals page (nothing is sent until you press Send). Empty means on for a business mailbox and off for a personal one."
+    say: "On: emails that need an answer get a drafted reply on the Approvals page (nothing is sent until you press Send). Empty means on, for every mailbox."
   request_form:
     label: Request form link
     say: "Optional. The web address of a form customers can use for requests, like https://example.com/request. Drafted replies point to it."

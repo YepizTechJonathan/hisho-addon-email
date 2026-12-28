@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.43.0
+
+- Reply drafts for every mailbox (the owner, 12-28: "the rule is for all emails, not just for the business emails"):
+  `drafts` is on unless set to false; personal mailboxes had none by default before.
+- Each reply draft on Approvals is a phone notification, once ("you draft and I get a notification to approve"),
+  not only a pressing one. The first look at a new mailbox still pushes nothing.
+
 ## 0.42.2
 
 - LinkedIn's notices go (the owner, 12-27: "a lot of the LinkedIn emails are being kept and most of them are not even

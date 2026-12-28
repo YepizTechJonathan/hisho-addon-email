@@ -23,7 +23,8 @@ def mod(addon, monkeypatch, tmp_path):
 
 
 def test_personal_by_company_or_setting_and_drafts_follow(mod):
-    assert mod.is_personal(GMAIL) and not mod.drafts_on(GMAIL)
+    assert mod.is_personal(GMAIL) and mod.drafts_on(GMAIL)          # 0.43.0: every mailbox drafts unless turned off
+    assert not mod.drafts_on({**GMAIL, "drafts": False})
     assert mod.drafts_on({**GMAIL, "drafts": True})
     assert not mod.is_personal({"company": "Acme Studio"}) and mod.drafts_on({"company": "Acme Studio"})
     assert mod.is_personal({"company": "Me", "personal": True})
@@ -51,10 +52,10 @@ def test_a_personal_mailbox_is_sorted_for_a_person(mod):
     assert biz[1]["pressing"] == ""                       # and a business mailbox keeps its own kinds
 
 
-def test_personal_mail_gets_no_draft_unless_asked(mod):
+def test_personal_mail_gets_a_draft_unless_turned_off(mod):
     m = {"label": "Needs reply", "from_addr": "mom@example.com", "received": NOW.isoformat(), "uid": 1}
-    assert not mod._wants_draft(m, NOW, GMAIL)
-    assert mod._wants_draft(m, NOW, {**GMAIL, "drafts": True})
+    assert mod._wants_draft(m, NOW, GMAIL)
+    assert not mod._wants_draft(m, NOW, {**GMAIL, "drafts": False})
 
 
 class GmailBox:

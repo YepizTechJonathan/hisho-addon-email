@@ -78,8 +78,8 @@ Reads your company inboxes, tells you what needs you, and drafts replies; **noth
   is shown, Hisho checks the mail (0.42.0): it goes when the review found it doesn't need you, when a later email
   from the same company settles the same order, case or invoice (delivered, paid, resolved, cancelled), or when a
   deadline's moment has passed. Shipping and delivery notices are never deadlines.
-- **Personal mailboxes** (`personal`, on for company Personal) are sorted for a person, with no reply drafts unless
-  `drafts: true`, and put a **job search** first: recruiters, interview requests, application updates and job alerts
+- **Personal mailboxes** (`personal`, on for company Personal) are sorted for a person (reply drafts like any mailbox,
+  `drafts: false` turns them off), and put a **job search** first: recruiters, interview requests, application updates and job alerts
   lead Today.md and the page, are never cleaned up, a likely job scam is flagged, and only someone waiting on your
   reply pushes to the phone.
 - **Good job matches**: say what jobs you want in a vault note (`job_profile`, default

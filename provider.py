@@ -1885,11 +1885,12 @@ def is_personal(entry: dict[str, Any] | None) -> bool:
 
 
 def drafts_on(entry: dict[str, Any] | None) -> bool:
-    """Reply drafts for this mailbox: ``drafts``, by default on for a business mailbox and off for a personal one."""
+    """Reply drafts for this mailbox: ``drafts``, on unless turned off (0.43.0, the owner 12-28: "the rule is for all
+    emails, not just for the business emails"; before, personal mailboxes had none)."""
     entry = entry or {}
     if entry.get("drafts") is not None:
         return bool(entry["drafts"])
-    return not is_personal(entry)
+    return True
 
 
 def _fence(nonce: str, i: int, m: dict[str, Any]) -> str:
@@ -4066,7 +4067,8 @@ def _stream_cards(name: str, entry: dict[str, Any], company: str, sname: str, fo
                         "context": [{"label": "Their email (as received)", "text": m.get("excerpt") or "(not kept)"},
                                     *_looks(entry, m["draft"]["body"])],
                         "action": {"type": "email.send", "payload": _reply_payload(name, m)},
-                        "pressing": bool(m.get("pressing")) and not m.get("first_look")})
+                        # 0.43.0, the owner 12-28: "you draft and I get a notification to approve", every mailbox
+                        "pressing": not m.get("first_look")})
         elif m.get("label") in TODO_LABELS and m["uid"] not in events:   # an event: its calendar card is the one card
             _deadline_to_today(f"todo:{sname}:{st.get('uidvalidity')}:{m['uid']}", m, company, entry, tz)
     out += events.values()
