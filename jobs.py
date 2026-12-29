@@ -126,6 +126,8 @@ def one_line(text: Any, limit: int) -> str:
 def safe_url(url: Any) -> str:
     """An http(s) link fit for Markdown, else ''."""
     u = html.unescape(str(url or "")).strip().strip("\"'")
+    if len(u) % 2 == 0 and u[:len(u) // 2] == u[len(u) // 2:]:
+        u = u[:len(u) // 2]   # 0.45.0: a link pasted twice in a row (forwarded from an iPhone) read as one
     if not re.match(r"https?://[^\s/]+", u, re.I) or len(u) > 2000:
         return ""
     return u.replace(" ", "%20").replace("(", "%28").replace(")", "%29").replace("<", "%3C").replace(">", "%3E")

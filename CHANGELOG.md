@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.45.0
+
+- A job sent by someone he knows always alerts him (the owner, 12-28, about his dad's forwarded job: "alerts me no
+  matter the job just so I know even if it is to let him know why it isnt a fit"). Known = anyone he has written to
+  from any mailbox, plus `job_people`. Hisho opens the posting in the enclosed browser, rates the job again with what
+  the page says, and makes it a Needs you item: the verdict and why, place, pay, whether the sender works there and
+  could vouch for him, and "Hisho, reply for me". It stays until he answers, deletes the email, or 3 days pass; the
+  email isn't filed meanwhile. Before, such a job was rated from the email alone and only listed in Emails.md.
+- A link pasted twice in a row in an email is read as one link (it was kept as one broken address).
+
 ## 0.44.0
 
 - New topics are asked about (the owner, 12-28: "on every topic it appears it asks how do I feel about it and we sort

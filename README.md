@@ -136,6 +136,7 @@ mailbox shows "waiting for app password": no error and no alert.
   - `own_addresses` (str, optional)
   - `trash_folder` (str, optional)
   - `handling` (list(tell|ask|act), optional)
+  - `job_people` (str, optional)
   - `interests` (str, optional)
   - `assistant` (bool, optional)
   - `purchases_folder` (str, optional)

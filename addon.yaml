@@ -17,7 +17,7 @@ name: email
 kind: integration
 title: Email
 description: Reads your company inboxes, drafts replies and clean-ups; sends or moves to Trash only when you approve.
-version: 0.44.0
+version: 0.45.0
 you_need:
   - "A mailbox that offers IMAP and SMTP (Gmail / Google Workspace, Zoho, iCloud, Yahoo, Fastmail, your host's mail...)"
   - "An app password for it (not your normal password); Set up this mailbox says where your provider makes one"
@@ -91,6 +91,7 @@ entry_schema:
   own_addresses: "str?"           # your other addresses (comma-separated): never drafted a reply (this mailbox's own is included)
   trash_folder: "str?"            # where an approved clean-up moves mail (default Trash; Zoho empties it after ~30 days)
   handling: "list(tell|ask|act)?"   # mail you don't need: tell = only tell you, never move or delete anything; ask = a clean-up card to approve (default); act = Hisho moves it itself and says what it did
+  job_people: "str?"               # comma-separated addresses of people whose jobs always alert you, besides everyone you have written to
   interests: "str?"                # comma-separated things you want to hear about (e.g. video games I play, concerts near Temecula); their events, releases and limited-time offers go in the daily brief with their dates; empty = off
   assistant: "bool?"              # true = no clean-up cards: after each read Hisho removes junk, scams, fake job offers, promotions (noted in Today.md first) and old notices, files receipts and payments, and archives a thread's older emails; every move is in Today.md and System/History/Email YYYY-MM.md (default false)
   purchases_folder: "str?"        # where the assistant files receipts (default: your Purchases / Purchased / Receipts folder, else a new Purchases)
@@ -114,6 +115,7 @@ entry_form:
   folders: "Other folders to read (default all)"
   keep_words: "Never clean up emails about (comma-separated)"
   handling: "Mail you don't need: tell / ask / act"
+  job_people: "People whose jobs always alert you (addresses, comma-separated)"
   interests: "Things you want to hear about (comma-separated)"
   alerts: "Phone alerts for pressing emails (true/false)"
   gov_contractor: "Sells to the government; address public on SAM.gov (true/false)"

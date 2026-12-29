@@ -439,3 +439,58 @@ def test_linkedin_messages_sender_keeps_only_messages(addon):
             "subject": "SeaWorld San Diego reinforces rescue readiness amid marine heatwave"}
     msg = {**news, "subject": "Jane Doe sent you a message"}
     assert mod.never_clean(news, None, clean) == "" and mod.never_clean(msg, None, clean) != ""
+
+
+# ── a job someone he knows sent (0.45.0) ─────────────────────────────────
+
+DAD = "dad@me.com"
+LINK = "https://jobs.example.com/job/17372?src=a"
+
+
+def _sent(mod, **extra):
+    m = {**_rated(9, "Field Supervisor", "VCI", "no", frm="Dad", addr=DAD), "label": "Job search", "subject": "Fwd: supervisor job",
+         "message_id": "<dad@1>", "links": [LINK + LINK], "listing": "Supervisor, VCI", "pressing": "", **extra}
+    m["jobs"][0]["url"] = LINK + LINK
+    m["jobs_for"] = mod.jobs.note_key(mod.jobs.read_note(GMAIL))
+    return m
+
+
+def _page(url):
+    _page.url = url
+    return {"title": "Supervisor", "text": "3-5 years supervising. $75,000."}
+
+
+VERDICT = json.dumps({"fit": "no", "why": "Needs 3 years supervising crews", "pay": "$75,000", "place": "Vista", "inside": True})
+
+
+def test_a_job_from_someone_he_knows_alerts_even_when_it_is_no_fit(mod, monkeypatch):
+    note_file()
+    monkeypatch.setattr(mod, "_kick", lambda *a: None)
+    m = _sent(mod)
+    mod.check_sent_jobs(GMAIL, [m], NOW, lambda p: VERDICT, _page, {"contacts": [DAD]})
+    assert _page.url == LINK   # pasted twice in the email: opened once, whole
+    mod.save_state("home", {"status": "ok", "messages": [m]})
+    ps = [p for p in mod.summary({"home": GMAIL}, None)["problems"] if p["key"].startswith("sentjob-")]
+    assert len(ps) == 1 and ps[0]["title"] == "Dad sent you a job" and not ps[0]["quiet"]
+    assert "Not a fit: Needs 3 years supervising crews" in ps[0]["detail"] and "$75,000" in ps[0]["detail"]
+    assert "vouch" in ps[0]["detail"] and ps[0]["handle"]["action"] == "reply"
+    mod.save_state("home", {"status": "ok", "messages": [{**m, "answered": True}]})
+    assert not [p for p in mod.summary({"home": GMAIL}, None)["problems"] if p["key"].startswith("sentjob-")]
+
+
+def test_only_people_he_knows_and_never_a_job_board(mod):
+    note_file()
+    stranger, board = _sent(mod), _sent(mod, from_addr="jobalerts-noreply@linkedin.com")
+    mod.check_sent_jobs(GMAIL, [stranger, board], NOW, lambda p: VERDICT, _page, {"contacts": ["jobalerts-noreply@linkedin.com"]})
+    assert "sent_job" not in stranger and "sent_job" not in board
+    mod.check_sent_jobs({**GMAIL, "job_people": f"x@y.z, {DAD.upper()}"}, [stranger], NOW, lambda p: VERDICT, _page)
+    assert stranger["sent_job"]["fit"] == "no"
+
+
+def test_a_failed_check_still_alerts_after_a_few_tries(mod):
+    note_file()
+    m = _sent(mod)
+    for _ in range(mod.SENT_TRIES):
+        assert "sent_job" not in m
+        mod.check_sent_jobs(GMAIL, [m], NOW, lambda p: "nothing", lambda u: None, {"contacts": [DAD]})
+    assert m["sent_job"]["fit"] == "no" and not m["sent_job"]["opened"]
